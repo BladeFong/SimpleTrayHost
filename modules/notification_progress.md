@@ -1,0 +1,31 @@
+# 系统通知模块进度日志 (Notification Progress Log)
+
+### 2026-10-16 — 基于审查完善 D-Bus 内存上限与 Windows PNG 图标解码规范
+
+- 完善 Linux D-Bus 原位替换：映射表引入固定容量上限（默认 512 条）与淘汰机制，杜绝长周期高频通知下的内存泄漏。
+- 完善 Windows 原生通知大图标：针对业务端 PNG 格式图标，通过 Go 标准库 `image/png` 解码转为 HICON，失败时平滑降级标准系统图标。
+- 同步更新 [`docs/superpowers/specs/2026-10-16-notification-design.md`](../docs/superpowers/specs/2026-10-16-notification-design.md) 与 [`modules/notification.md`](notification.md)。
+
+### 2026-10-16 — 重构确立“配置完全驱动 + 极简 IPC”架构，全面瘦身
+
+- 确认通知消息在极简 IPC 契约中的独立地位（保留 `notify` 指令与快速 `ack` 回执管道）。
+- 保持大图标只读契约：大图标缓存由业务端维护，宿主只读绝对路径，图标异常时自愈降级弹出文本通知并报 `RESOURCE_NOT_FOUND`。
+- 明确 Linux D-Bus 原位更新、Windows Win32 `NIF_INFO` 现代 Toast 升格及 macOS 裸二进制安全降级策略。
+- 同步更新设计规范 [`docs/superpowers/specs/2026-10-16-notification-design.md`](../docs/superpowers/specs/2026-10-16-notification-design.md) 与 [`modules/notification.md`](notification.md)。
+
+### 2026-10-16 — 完成系统原生通知模块独立头脑风暴与详细设计规范落地
+
+- 排查并闭环原生通知分发核心架构决策：
+  1. 确立 Linux D-Bus `org.freedesktop.Notifications` 原位更新（`replacesId`）机制，复用业务 ID 平滑刷新未关闭通知，杜绝通知栏刷屏。
+  2. 确立 Windows 纯 Go Win32 `Shell_NotifyIconW(NIF_INFO)` 现代 Toast 自动升格机制，免除 WinRT AUMID 复杂注册包袱。
+  3. 确立 macOS 裸可执行文件无 Bundle 场景下的平稳降级策略，优先保证通知正文 100% 呈现在通知中心。
+  4. 确立大图标异常时的“降级不中断”自愈规则：文件不可读时上报 `RESOURCE_NOT_FOUND`，但照常弹出文本通知并回复 `ack`。
+  5. 明确通知采用独立 worker 协程异步发射，杜绝阻塞主消息循环与 IPC 读取。
+- 产出独立规范文档 [`docs/superpowers/specs/2026-10-16-notification-design.md`](../docs/superpowers/specs/2026-10-16-notification-design.md)。
+- 同步更新模块文档 [`modules/notification.md`](notification.md)。
+
+### 2026-10-16 — 头脑风暴与业务模块划分完成，IPC 协议规范确认
+
+- 明确通知大图标、超时与紧急程度的尽力而为（Best-effort）扩展原则与零 CGO 降级策略。
+- 确认通知图标缓存生命周期由业务端全权负责，宿主仅以只读方式按绝对路径加载。
+- 明确 Linux D-Bus 原生对接与 Windows/macOS 纯 Go 降级方案。

@@ -1,0 +1,34 @@
+# IPC 模块进度日志 (IPC Progress Log)
+
+### 2026-10-16 — 基于审查修复文档协议引用与冗余错误码
+
+- 修复 `docs/generation-prompt.md` 相对链接与 `AGENTS.md` 协议清单引用。
+- 彻底剔除无调用场景的死错误码 `INVALID_PROTOCOL`，保持 6 类原子消息与精简错误码集合严格自洽。
+- 完善 `click` 消息语义说明：仅由叶子业务动作项触发，子菜单展开与本地 URL 动作绝不产生任何 IPC 消息。
+- 同步更新 [`docs/superpowers/specs/2026-10-16-ipc-design.md`](../docs/superpowers/specs/2026-10-16-ipc-design.md) 与 [`modules/ipc.md`](ipc.md)。
+
+### 2026-10-16 — 重构确立“配置完全驱动 + 极简 IPC”架构，全面瘦身
+
+- 彻底剔除动态菜单传输协议（删除 `init` / `update` / `patch`）。
+- 协议收敛为 6 类原子消息：`ready`, `click`, `notify`, `ack`, `shutdown`, `error`。
+- 确立叶子动作隔离原则：仅叶子动作点击触发 `click`，子菜单展开本地处理不上报。
+- 同步重写 [`docs/superpowers/specs/2026-10-16-ipc-design.md`](../docs/superpowers/specs/2026-10-16-ipc-design.md) 与 [`modules/ipc.md`](ipc.md)。
+
+### 2026-10-16 — 完成 IPC 模块独立头脑风暴与详细设计规范落地
+
+- 排查并闭环 IPC 模块 4 大底层与边缘问题：
+  1. 确立 `patch` 两阶段严格原子事务（预检全部通过才提交，任一项失败拒绝整批并报 `ITEM_NOT_FOUND`，无 `ack`）。
+  2. 确立传输层 `bytes.TrimRight` 剥离尾部 `\r`，原生兼容 Windows 与 JVM/Kotlin `println`。
+  3. 确立重复 `init` 拦截保护，返回 `ALREADY_INITIALIZED`。
+  4. 采用 `bufio.Reader` 自定义行读取器，实现超过 64KB 自动排空与读取自愈，杜绝死锁。
+  5. 明确 `stderr` 生产默认静默，支持 `SIMPLE_TRAY_DEBUG=1` / `--debug` 抓包排障。
+- 产出独立规范文档 [`docs/superpowers/specs/2026-10-16-ipc-design.md`](../docs/superpowers/specs/2026-10-16-ipc-design.md)。
+- 同步更新模块文档 [`modules/ipc.md`](ipc.md)。
+
+### 2026-10-16 — 头脑风暴与业务模块划分完成，IPC 协议规范确认
+
+- 审查并修复 IPC 协议设计漏洞：
+  - 引入可选请求 `id`，`ack` 回传对齐，支持异步关联。
+  - 标准化致命与非致命错误码表（`INVALID_JSON`、`ITEM_NOT_FOUND`、`TRAY_INIT_FAILED` 等）。
+  - 确立 stdout 独立通道与 256 缓冲队列背压保护。
+- 完成 [`docs/ipc-protocol.md`](../docs/ipc-protocol.md) 协议更新。

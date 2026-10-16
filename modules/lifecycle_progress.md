@@ -1,0 +1,32 @@
+# 生命周期与守护模块进度日志 (Lifecycle Progress Log)
+
+### 2026-10-16 — 基于审查完善跨平台生命周期与信号处理规范
+
+- 完善生命周期守护：明确 Linux `unix.Prctl` 系统调用使用 `//go:build linux` 独立文件隔离，跨平台提供空实现存根。
+- 跨平台信号安全隔离：统一监听 `SIGINT` 与 `SIGTERM`，针对 Windows Go 未定义的 `SIGHUP` 采用条件编译隔离，防范跨平台编译失败。
+- 退出码精简：移除无调用场景的 Exit Code 2，统一退出码体系为 0（正常退出/随父进程消亡）与 1（环境或配置致命错误）。
+- 同步更新 [`docs/superpowers/specs/2026-10-16-lifecycle-design.md`](../docs/superpowers/specs/2026-10-16-lifecycle-design.md) 与 [`modules/lifecycle.md`](lifecycle.md)。
+
+### 2026-10-16 — 重构确立“配置完全驱动 + 极简 IPC”架构，全面瘦身
+
+- 确立配置驱动启动流程：从本地 `config.json` 加载托盘图标与静态菜单，解析失败上报 `CONFIG_ERROR`。
+- 确立就绪握手原则：`ready` 消息仅在底层托盘原生完全初始化后发出，附带 `pid` 与 `protocol: 1`。
+- 规范正常关机（方案 B）：收到 `shutdown` 直接执行托盘注销与进程退出（Exit Code 0），不回发 ack，杜绝管道竞争。
+- 确立三道防线防孤儿驻留（stdin EOF 自杀、Linux 内核 `PDEATHSIG`、`sync.Once` 幂等注销守卫）。
+- 同步更新设计规范 [`docs/superpowers/specs/2026-10-16-lifecycle-design.md`](../docs/superpowers/specs/2026-10-16-lifecycle-design.md) 与 [`modules/lifecycle.md`](lifecycle.md)。
+
+### 2026-10-16 — 完成生命周期模块独立头脑风暴与详细设计规范落地
+
+- 排查并闭环生命周期与防孤儿守护底层关键决策：
+  1. 确立 `shutdown` 采用方案 B（直接注销托盘并 Exit Code 0 退出，不回发 ack，杜绝 EPIPE 管道竞态）。
+  2. 确立 `ready` 握手严格绑定底层托盘就绪回调，杜绝无图形界面时的虚假就绪。
+  3. 规范跨平台退出码体系（0: 正常退出/随父进程消亡；1: 环境致命错误；2: 协议致命错误）。
+  4. 采用 `sync.Once` 封装 `ExitGuard` 全局退出守卫，保证系统托盘句柄在所有退出路径下 100% 幂等注销。
+- 产出独立规范文档 [`docs/superpowers/specs/2026-10-16-lifecycle-design.md`](../docs/superpowers/specs/2026-10-16-lifecycle-design.md)。
+- 同步更新模块文档 [`modules/lifecycle.md`](lifecycle.md)。
+
+### 2026-10-16 — 头脑风暴与业务模块划分完成，IPC 协议规范确认
+
+- 确立孤儿进程三道防线设计（stdin EOF 毫秒自杀 + Linux 内核 `PR_SET_PDEATHSIG` + 退出注销钩子）。
+- 明确父进程异常断开时的即刻自毁机制，杜绝任务栏假死托盘。
+- 将生命周期关键约束写入 [`docs/ipc-protocol.md`](../docs/ipc-protocol.md)。

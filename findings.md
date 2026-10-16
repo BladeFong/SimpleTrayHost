@@ -1,0 +1,13 @@
+# 技术研究、决策与需求分析概要 (Findings & Decisions)
+
+## 总体背景与技术决策
+1. **轻量桌面痛点**：CMP 桌面端绑定的 AWT `SystemTray` 在现代桌面不稳定且重旧；Tauri 捆绑全量 WebView 与 Rust 构建环境对纯后台服务过重。
+2. **核心选型**：纯 Go 1.25+，依赖 `gogpu/systray`，坚决不引入 CGO，保证多平台交叉编译顺畅。
+3. **架构解耦**：优先落地通用语言无关的 IPC 协议与独立 Go 宿主进程，后续再做 Kotlin 绑定，避免协议为单一语言跑偏。
+
+## 业务模块明细引用
+
+- **IPC 协议与通信**：彻底废除动态菜单 AST 传输，收敛为 6 类原子消息、背压缓冲与读超限自愈。详见 [`modules/ipc.md`](modules/ipc.md)。
+- **生命周期守护**：启动加载本地配置、管道断开自杀（防孤儿进程）、Linux 内核 `PR_SET_PDEATHSIG`（条件编译隔离）、跨平台安全信号处理（Windows 排除 SIGHUP）、`sync.Once` 幂等注销守卫与静默关机。详见 [`modules/lifecycle.md`](modules/lifecycle.md)。
+- **托盘与菜单调度**：纯配置驱动静态菜单（`config.json`）、子菜单展开本地自闭环、内置 URL 动作直接由 `cmd start` / `open` / `xdg-open` 调浏览器（不上报 IPC）、支持可选 `disabled` 状态项、叶子业务动作点击映射。详见 [`modules/tray_menu.md`](modules/tray_menu.md)。
+- **系统通知分发**：Linux D-Bus 原位刷新（带容量上限防内存泄漏）、Windows Win32 `NIF_INFO` 现代 Toast 升格（PNG 安全解码）、macOS 裸二进制安全降级、大图标异常自愈不阻断正文。详见 [`modules/notification.md`](modules/notification.md)。

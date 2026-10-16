@@ -1,0 +1,18 @@
+# Binaries
+bin/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Test artifacts
+*.test
+*.out
+
+# Agent local symlinks
+.agents/
+
+# OS artifacts
+*:Zone.Identifier
+.DS_Store
+Thumbs.db

@@ -1,0 +1,67 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "SimpleTrayHostConfig",
+  "description": "Configuration schema for simple-tray-host static tray and menu structure",
+  "type": "object",
+  "required": [
+    "icon",
+    "tooltip",
+    "menu"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "icon": {
+      "type": "string",
+      "description": "Path to tray icon file (PNG/ICO), relative to config or absolute"
+    },
+    "tooltip": {
+      "type": "string",
+      "description": "Tooltip text displayed when hovering over the tray icon"
+    },
+    "menu": {
+      "type": "array",
+      "description": "List of top-level menu items",
+      "items": {
+        "$ref": "#/definitions/menuItem"
+      }
+    }
+  },
+  "definitions": {
+    "menuItem": {
+      "type": "object",
+      "description": "A single menu item: separator, browser URL action, IPC click action, or submenu container",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique action identifier reported via IPC on click. Required for IPC business actions."
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Display label for the menu item. Set to null for separators."
+        },
+        "url": {
+          "type": "string",
+          "description": "URL to open in default browser on click. Handled locally by host without IPC."
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "Whether the menu item is disabled/grayed out and non-interactive. Defaults to false."
+        },
+        "submenu": {
+          "type": "array",
+          "description": "Nested submenu items. Handled natively by host without IPC.",
+          "items": {
+            "$ref": "#/definitions/menuItem"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

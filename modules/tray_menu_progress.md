@@ -1,5 +1,11 @@
 # 托盘与菜单模块进度日志 (Tray Menu Progress Log)
 
+### 2026-10-17 — 引入复选框菜单项支持与原生句柄定向属性更新
+
+- 复选框菜单项原生支持：配置模型与模式规范增加可选 `"checked": boolean` 属性；点击时宿主本地当次翻转原生勾选标记并上报带最新状态的 `click` 事件。
+- 原生句柄索引与定向更新：启动时建立带 ID 原生菜单句柄的映射表，收到父进程 `update` 指令时调用原生 API 原地微调文本/Summary、勾选状态与置灰状态。
+- 同步更新配置模式 [`resources/common/config.schema.json`](../resources/common/config.schema.json)、模板文件与设计文档。
+
 ### 2026-10-16 — 基于审查完善浏览器拉起安全命令与菜单项禁用状态规范
 
 - 完善浏览器拉起：Windows 平台执行浏览器调起命令采用安全的 `cmd /c start ""`，消除 `rundll32` 参数注入与转义脆弱性隐患。

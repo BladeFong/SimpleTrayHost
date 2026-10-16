@@ -1,5 +1,11 @@
 # IPC 模块进度日志 (IPC Progress Log)
 
+### 2026-10-17 — 引入菜单项属性定向微调（update）指令与复选框状态上报
+
+- 扩充 stdin 指令 `update`：支持父进程定向更新菜单展示文本摘要（Summary）、勾选标记（Checked）与置灰可用状态（Disabled），不改变菜单结构；对应回执 `ack` 携带 `ref: "update"` 与项 ID；ID 不存在回复非致命 `ITEM_NOT_FOUND`。
+- 扩充 stdout 事件 `click`：当被点击项为勾选型菜单时，附带最新翻转后的 `checked` 状态布尔值。
+- 同步更新协议规范与模块设计文档。
+
 ### 2026-10-16 — 基于审查修复文档协议引用与冗余错误码
 
 - 修复 `docs/generation-prompt.md` 相对链接与 `AGENTS.md` 协议清单引用。

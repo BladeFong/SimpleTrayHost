@@ -4,7 +4,7 @@
 
 **Goal:** 构建独立、纯 Go 零 CGO、配置驱动的桌面系统托盘与通知宿主进程，通过 stdio + JSON Lines 协议与父进程高效通信。
 
-**Architecture:** 宿主通过 `--config` 加载本地静态菜单树并由 `gogpu/systray` 递归构建原生系统托盘；子菜单展开和 URL 点击（默认浏览器）完全在宿主本地自闭环；仅业务动作叶子项点击才向父进程派发 `click` 消息；通过独立的 IPC 协程读写管道接收 `notify` 原生通知指令并即时回发 `ack`，父进程消亡或发送 `shutdown` 时毫秒级自杀注销。
+**Architecture:** 宿主通过 `--config` 加载本地静态菜单树并由 `gogpu/systray` 递归构建原生系统托盘与项句柄映射；子菜单展开和 URL 点击（默认浏览器）完全在宿主本地自闭环；仅业务动作叶子项点击才向父进程派发 `click` 消息（勾选型菜单先本地翻转并在消息中携带 `checked` 状态）；支持父进程通过 `update` 指令定向更新已有菜单项属性（`text`, `checked`, `disabled`）；通过独立的 IPC 协程读写管道接收 `notify` 原生通知指令并即时回发 `ack`，父进程消亡或发送 `shutdown` 时毫秒级自杀注销。
 
 **Tech Stack:** Go 1.25+（纯 Go，零 CGO）、`github.com/gogpu/systray`、`github.com/godbus/dbus/v5`（Linux D-Bus 通知）、`golang.org/x/sys/unix`（Linux PDEATHSIG）。
 
@@ -18,8 +18,8 @@
 ## Global Constraints
 
 - **零 CGO 约束**：严禁引入任何 CGO 依赖，所有平台接口采用系统调用或纯 Go 封装，保证交叉编译能力。
-- **协议收敛契约**：严格限定 6 类原子 IPC 消息（`ready`, `click`, `notify`, `ack`, `shutdown`, `error`），不得新增未约定字段。
-- **本地自闭环原则**：菜单展开/跳转与 `url` 调浏览器完全本地处理，绝不向上层父进程发送任何 IPC 导航事件。
+- **协议收敛契约**：严格限定 7 类原子 IPC 消息（`ready`, `click`, `update`, `notify`, `ack`, `shutdown`, `error`），不得新增未约定字段。
+- **本地自闭环原则**：菜单展开/跳转与 `url` 调浏览器完全本地处理，绝不向上层父进程发送任何 IPC 导航事件；勾选菜单由宿主本地即时翻转 UI。
 - **缓存只读原则**：宿主对通知大图标绝对路径仅作只读访问，不负责下载或缓存清理。
 - **退出码体系**：Exit Code 0 为正常退出或随父进程消亡，Exit Code 1 为配置或托盘初始化致命错误。
 - **平台构建标签隔离**：Linux 专有调用（`unix.Prctl`）必须带有 `//go:build linux`；POSIX 信号 `SIGHUP` 必须带有 `//go:build !windows`。
@@ -50,6 +50,7 @@
       ID       string      `json:"id,omitempty"`
       Text     *string     `json:"text"`
       URL      string      `json:"url,omitempty"`
+      Checked  *bool       `json:"checked,omitempty"`
       Disabled bool        `json:"disabled,omitempty"`
       Submenu  []MenuItem  `json:"submenu,omitempty"`
   }
@@ -62,15 +63,15 @@
   func ValidateConfig(cfg *Config) error
   ```
 
-- [ ] **Step 1: 编写配置解析失败与校验单元测试**
-  在 `host/config/config_test.go` 中编写针对合法配置解析、必填字段缺失、重复 `id` 冲突检测、`url` 与 `id` 互斥校验的单元测试。
-- [ ] **Step 2: 运行测试验证失败**
+- [x] **Step 1: 编写配置解析失败与校验单元测试**
+  在 `host/config/config_test.go` 中编写针对合法配置解析、必填字段缺失、重复 `id` 冲突检测、`url` 与 `id` 互斥校验、`checked` 字段仅允许在动作项出现的单元测试。
+- [x] **Step 2: 运行测试验证失败**
   运行 `go test ./config/...` 确认由于文件不存在而失败。
-- [ ] **Step 3: 初始化 Go 模块并实现配置解析与深度校验**
-  创建 `host/go.mod` 并引入依赖；在 `host/config/config.go` 中实现 `LoadConfig` 与 `ValidateConfig`，通过深度优先遍历校验整棵菜单树的叶子动作 `id` 全局唯一性。
-- [ ] **Step 4: 运行测试验证全部通过**
+- [x] **Step 3: 初始化 Go 模块并实现配置解析与深度校验**
+  创建 `host/go.mod` 并引入依赖；在 `host/config/config.go` 中实现 `LoadConfig` 与 `ValidateConfig`，通过深度优先遍历校验整棵菜单树的叶子动作 `id` 全局唯一性，约束 `checked` 语义。
+- [x] **Step 4: 运行测试验证全部通过**
   运行 `go test -v ./config/...` 确认测试通过。
-- [ ] **Step 5: 确认并记录成果**
+- [x] **Step 5: 确认并记录成果**
   验证 `host/config` 模块输出完整性。
 
 ---
@@ -90,10 +91,11 @@
   type MessageType string
   type OutgoingMessage interface{}
   type ReadyMsg struct { Type string; PID int; Protocol int }
-  type ClickMsg struct { Type string; ID string }
+  type ClickMsg struct { Type string; ID string; Checked *bool }
+  type UpdateMsg struct { Type string; ID string; Text *string; Checked *bool; Disabled *bool }
   type AckMsg struct { Type string; Ref string; ID string }
   type ErrorMsg struct { Type string; Code string; Message string; Fatal bool }
-  type NotifyMsg struct { Type string; ID string; Title string; Body string; Icon string; Urgency string; Timeout int }
+  type NotifyMsg struct { Type string; ID string; Title string; Body string; Icon string; Urgency string; Timeout *int }
   type ShutdownMsg struct { Type string }
 
   type Writer struct { /* stdout thread-safe buffered channel */ }
@@ -102,60 +104,90 @@
   func (w *Writer) Close()
 
   type Reader struct { /* bufio line reader with 64KB recovery */ }
-  func NewReader(in io.Reader, onNotify func(NotifyMsg), onShutdown func(), onError func(ErrorMsg)) *Reader
+  func NewReader(in io.Reader, onUpdate func(UpdateMsg), onNotify func(NotifyMsg), onShutdown func(), onError func(ErrorMsg)) *Reader
   func (r *Reader) Listen() error
   ```
 
-- [ ] **Step 1: 编写 IPC 消息编解码与边界异常测试**
-  在 `host/ipc/ipc_test.go` 中编写测试：6 类消息 JSON 序列化、CRLF 尾部剥离、超过 64KB 单行超限排空与恢复、并发调用 `Writer.Send` 线程安全输出。
-- [ ] **Step 2: 运行测试验证失败**
+- [x] **Step 1: 编写 IPC 消息编解码与边界异常测试**
+  在 `host/ipc/ipc_test.go` 中编写测试：7 类消息 JSON 序列化、CRLF 尾部剥离、超过 64KB 单行超限排空与恢复、并发调用 `Writer.Send` 线程安全输出、`update` 指令反序列化与路由。
+- [x] **Step 2: 运行测试验证失败**
   运行 `go test ./ipc/...` 确认失败。
-- [ ] **Step 3: 实现协议类型、安全 Reader 与带缓冲 Writer**
-  - 在 `host/ipc/protocol.go` 中定义标准消息结构体。
+- [x] **Step 3: 实现协议类型、安全 Reader 与带缓冲 Writer**
+  - 在 `host/ipc/protocol.go` 中定义标准消息结构体（包含 `UpdateMsg` 与 `ClickMsg.Checked`）。
   - 在 `host/ipc/writer.go` 中实现带有容量 256 channel 的安全输出写入器，保障单行原子输出与自动换行。
-  - 在 `host/ipc/reader.go` 中实现使用 `bufio.Reader` 的行扫描器，遇到超长行自动排空并派发 `INVALID_JSON` 告警。
-- [ ] **Step 4: 运行测试验证全部通过**
+  - 在 `host/ipc/reader.go` 中实现使用 `bufio.Reader` 的行扫描器，遇到超长行自动排空并派发 `INVALID_JSON` 告警；路由 `update` 指令。
+- [x] **Step 4: 运行测试验证全部通过**
   运行 `go test -v ./ipc/...` 确认测试通过。
-- [ ] **Step 5: 确认并记录成果**
+- [x] **Step 5: 确认并记录成果**
   验证 `host/ipc` 编解码及缓冲背压稳定性。
 
 ---
 
-### Task 3: 跨平台浏览器拉起与原生托盘菜单构建引擎 (Tray Menu Module)
+### Task 3: 跨平台系统默认浏览器调起助手 (Browser Helper)
 
 **Files:**
 - Create: `host/tray/browser.go`
 - Create: `host/tray/browser_windows.go`
 - Create: `host/tray/browser_other.go`
-- Create: `host/tray/menu.go`
-- Test: `host/tray/tray_test.go`
+- Test: `host/tray/browser_test.go`
+- Test: `host/tray/browser_windows_test.go`
+- Test: `host/tray/browser_other_test.go`
 
 **Interfaces:**
-- Consumes: `host/config.Config`, `host/config.MenuItem`
 - Produces:
   ```go
-  func LaunchBrowser(url string) error
-  type MenuEngine struct { /* tray & menu builder */ }
-  func NewMenuEngine(cfg *config.Config, onClick func(actionID string)) *MenuEngine
-  func (m *MenuEngine) Build() error
+  func LaunchBrowser(rawURL string) error
+  func SetCommandRunner(runner func(name string, args ...string) error) func()
+  func ResetCommandRunner()
   ```
 
-- [ ] **Step 1: 编写浏览器命令参数与菜单映射逻辑单元测试**
-  在 `host/tray/tray_test.go` 中测试：Windows / macOS / Linux 浏览器命令行参数构造（验证 `cmd /c start ""` 空标题保护）、菜单模型递归遍历与叶子动作回调注册。
-- [ ] **Step 2: 运行测试验证失败**
+- [x] **Step 1: 编写浏览器命令参数与安全校验单元测试**
+  在 `host/tray/browser_test.go` 中测试：URL 合法性校验（禁止 file://、javascript: 等非法协议）、Windows / macOS / Linux 命令行构造（验证 Windows `cmd /c start ""` 空标题保护）、并发安全性与进程回收。
+- [x] **Step 2: 运行测试验证失败**
   运行 `go test ./tray/...` 确认失败。
-- [ ] **Step 3: 实现平台浏览器拉起与 systray 菜单树递归构建器**
+- [x] **Step 3: 实现平台浏览器拉起逻辑**
   - 在 `host/tray/browser_windows.go` 中实现 `exec.Command("cmd", "/c", "start", "", url).Start()`。
   - 在 `host/tray/browser_other.go` 中实现 Linux (`xdg-open`) 与 macOS (`open`) 浏览器启动。
-  - 在 `host/tray/menu.go` 中实现 `Build()`：递归遍历 `Config.Menu`，对 `url` 项绑定 `LaunchBrowser` 本地直调；对 `submenu` 递归创建原生子菜单；对叶子动作项绑定 `onClick` 回调；对 `disabled: true` 项设置禁用置灰。
-- [ ] **Step 4: 运行测试验证全部通过**
-  运行 `go test -v ./tray/...` 确认测试通过。
-- [ ] **Step 5: 确认并记录成果**
-  验证菜单模型到原生抽象的映射完备性。
+  - 在 `host/tray/browser.go` 中实现安全校验、并发锁与异步进程资源回收。
+- [x] **Step 4: 运行测试验证全部通过**
+  运行 `go test -v -race ./tray/...` 确认全部通过。
+- [x] **Step 5: 确认并记录成果**
+  跨平台浏览器调起实现完毕并通过全量测试。
 
 ---
 
-### Task 4: 跨平台原生系统通知分发引擎 (Notification Module)
+### Task 4: 配置驱动原生系统托盘与菜单构建引擎 (Tray Menu Engine)
+
+**Files:**
+- Create: `host/tray/menu.go`
+- Test: `host/tray/menu_test.go`
+
+**Interfaces:**
+- Consumes: `host/config.Config`, `host/config.MenuItem`, `host/tray.LaunchBrowser`
+- Produces:
+  ```go
+  type MenuEngine struct { /* tray & menu builder, handle index */ }
+  func NewMenuEngine(cfg *config.Config, onClick func(actionID string, checked *bool)) *MenuEngine
+  func (m *MenuEngine) Build() error
+  func (m *MenuEngine) UpdateItem(id string, text *string, checked *bool, disabled *bool) error
+  ```
+
+- [ ] **Step 1: 编写托盘菜单构建与属性定向更新测试**
+  在 `host/tray/menu_test.go` 中测试：菜单项原生映射、句柄索引登记、勾选项本地点击翻转、`UpdateItem` 动态调整标题/勾选/禁用、未找到 ID 抛出 `ITEM_NOT_FOUND`。
+- [ ] **Step 2: 运行测试验证失败**
+  运行 `go test ./tray/...` 确认失败。
+- [ ] **Step 3: 实现托盘菜单构建引擎与定向更新能力**
+  - 在 `host/tray/menu.go` 中实现 `Build()`：递归遍历 `Config.Menu`，对 `url` 项绑定 `LaunchBrowser` 本地直调；对普通动作项与勾选项分别调用 `systray.AddMenuItem` 与 `systray.AddMenuItemCheckbox`；对 `disabled: true` 项设置置灰；收集全部具有 `id` 的原生项句柄至线程安全映射表 `map[string]*systray.MenuItem`。
+  - 实现勾选型项点击事件：本地即时翻转 UI 状态并向回调传递最新 `checked` 布尔值。
+  - 实现 `UpdateItem(id string, text *string, checked *bool, disabled *bool) error`：$O(1)$ 查找原生句柄并安全调用 `SetTitle`、`Check/Uncheck`、`Enable/Disable`。
+- [ ] **Step 4: 运行测试验证全部通过**
+  运行 `go test -v ./tray/...` 确认测试通过。
+- [ ] **Step 5: 确认并记录成果**
+  验证托盘菜单树构建与定向属性微调完整闭环。
+
+---
+
+### Task 5: 跨平台原生系统通知分发引擎 (Notification Module)
 
 **Files:**
 - Create: `host/notify/notify.go`
@@ -193,7 +225,7 @@
 
 ---
 
-### Task 5: 进程生命周期守护与防孤儿防线 (Lifecycle Module)
+### Task 6: 进程生命周期守护与防孤儿防线 (Lifecycle Module)
 
 **Files:**
 - Create: `host/lifecycle/lifecycle.go`
@@ -231,7 +263,7 @@
 
 ---
 
-### Task 6: 主程序集成装配与端到端集成测试 (Assembly & Integration)
+### Task 7: 主程序集成装配与端到端集成测试 (Assembly & Integration)
 
 **Files:**
 - Create: `host/main.go`
@@ -245,6 +277,7 @@
   在 `host/integration_test.go` 中启动编译后的宿主进程，模拟 stdin/stdout 交互：
   - 启动后接收 `ready` 握手（验证 `pid` 与 `protocol: 1`）。
   - 向 stdin 注入 `notify` 指令，断言收到匹配的 `ack`。
+  - 向 stdin 注入 `update` 指令，断言收到匹配的 `ack`。
   - 向 stdin 注入 `shutdown` 指令，断言子进程退出且退出码为 0。
 - [ ] **Step 2: 运行测试验证失败**
   运行测试验证由于缺少 `main.go` 入口而失败。
@@ -252,7 +285,7 @@
   - 开头调用 `runtime.LockOSThread()` 锁定主线程。
   - 解析命令行 `--config` 参数并读取配置；配置失败输出 `CONFIG_ERROR` 并 Exit Code 1。
   - 设置 `SetupParentDeathSignal()` 与信号监听器。
-  - 实例化 `ipc.Writer`、`notify.Dispatcher`。
+  - 实例化 `ipc.Writer`、`notify.Dispatcher`、`tray.MenuEngine`。
   - 调用 `systray.Run(onReady, onExit)`：
     - `onReady`: 递归构建托盘与菜单，输出 `ready` 消息，启动 `ipc.Reader` 协程侦听 stdin；若读到 EOF 立即触发 `ExitGuard(0)`。
     - `onExit`: 原生注销托盘句柄。
@@ -266,12 +299,13 @@
 ## Self-Review Checklist
 
 1. **Spec Coverage**:
-   - 6 类原子 IPC 消息（`ready`, `click`, `notify`, `ack`, `shutdown`, `error`）均在 Task 2 中完整覆盖。
+   - 7 类原子 IPC 消息（`ready`, `click`, `update`, `notify`, `ack`, `shutdown`, `error`）均在 Task 2、Task 4、Task 7 中完整覆盖。
    - 配置驱动、本地展开、URL 调浏览器（`cmd /c start ""`）在 Task 1、Task 3 覆盖。
-   - Linux D-Bus 原位刷新、内存上限 512、Windows PNG 解码在 Task 4 覆盖。
-   - 三道防孤儿防线、Linux `PR_SET_PDEATHSIG` 条件编译、退出码 0/1 在 Task 5 覆盖。
-   - `runtime.LockOSThread()` 与真实 `ready` 握手在 Task 6 覆盖。
+   - 托盘原生构建、句柄索引与动态属性微调（`UpdateItem`）在 Task 4 覆盖。
+   - Linux D-Bus 原位刷新、内存上限 512、Windows PNG 解码在 Task 5 覆盖。
+   - 三道防孤儿防线、Linux `PR_SET_PDEATHSIG` 条件编译、退出码 0/1 在 Task 6 覆盖。
+   - `runtime.LockOSThread()` 与真实 `ready` 握手在 Task 7 覆盖。
 2. **Step Scan**: 每个任务步骤均为“写测试 -> 验证失败 -> 实现代码 -> 验证通过 -> 确认成果”，无“TBD”或模糊步骤。
-3. **Type Consistency**: 各任务间接口签名严格一致（如 `MenuItem`, `Config`, `NotifyMsg`, `AckMsg`, `ExitGuard`）。
-4. **Review Focus**: 5 大核心边界故障全部在 Task 2、Task 3、Task 4、Task 5 中显式编写了针对性测试步骤。
+3. **Type Consistency**: 各任务间接口签名严格一致（如 `MenuItem`, `Config`, `UpdateMsg`, `NotifyMsg`, `AckMsg`, `ExitGuard`）。
+4. **Review Focus**: 5 大核心边界故障全部在 Task 2、Task 3、Task 4、Task 5、Task 6 中显式编写了针对性测试步骤。
 5. **Proportion**: 结构紧凑聚焦，重在接口契约与测试断言，不冗余堆砌业务源码实现。

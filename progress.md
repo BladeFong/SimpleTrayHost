@@ -1,5 +1,11 @@
 # 项目总体进度日志 (Progress Log)
 
+### 2026-10-17 — 引入菜单项属性定向微调（update）与复选框状态支持
+
+- 结构静态与属性动态解耦：维持菜单树骨架由 `config.json` 静态穷尽定义（禁止增删节点），同时支持父进程下发轻量 `update` 指令定向微调指定项的展示文本（Summary 摘要）、勾选标记（Checked）与置灰可用状态（Disabled），宿主 $O(1)$ 更新原生句柄并回复 `ack`。
+- 复选框项本地翻转自闭环：菜单配置支持可选 `"checked": boolean`；用户点击时宿主在本地直接翻转并刷新原生 UI，同时上报携带最新状态的 `click` 事件（`{"type":"click","id":"...","checked":bool}`），父进程单向感知。
+- 同步更新 IPC 协议规范 [`docs/ipc-protocol.md`](docs/ipc-protocol.md)、配置模式规范 [`resources/common/config.schema.json`](resources/common/config.schema.json)、配置示例 [`resources/common/config.json`](resources/common/config.json) 及各模块设计文档。
+
 ### 2026-10-16 — 基于审查完善跨平台鲁棒性规范与配置约束
 
 - 完善生命周期守护：明确 Linux `unix.Prctl` 系统调用使用 `//go:build linux` 独立文件隔离；跨平台统一监听 `SIGINT` 与 `SIGTERM`，针对 Windows Go 未定义的 `SIGHUP` 采用条件编译隔离，防范跨平台编译失败；移除无调用场景的 Exit Code 2，统一退出码体系为 0（正常）与 1（致命错误）。

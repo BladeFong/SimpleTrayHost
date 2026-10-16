@@ -7,7 +7,7 @@
 
 ## 业务模块明细引用
 
-- **IPC 协议与通信**：彻底废除动态菜单 AST 传输，收敛为 6 类原子消息、背压缓冲与读超限自愈。详见 [`modules/ipc.md`](modules/ipc.md)。
+- **IPC 协议与通信**：菜单结构静态化，增加已存在菜单项定向属性更新（`update`：Summary 文本/勾选/禁用），`click` 携带最新勾选状态，背压缓冲与读超限自愈。详见 [`modules/ipc.md`](modules/ipc.md)。
 - **生命周期守护**：启动加载本地配置、管道断开自杀（防孤儿进程）、Linux 内核 `PR_SET_PDEATHSIG`（条件编译隔离）、跨平台安全信号处理（Windows 排除 SIGHUP）、`sync.Once` 幂等注销守卫与静默关机。详见 [`modules/lifecycle.md`](modules/lifecycle.md)。
-- **托盘与菜单调度**：纯配置驱动静态菜单（`config.json`）、子菜单展开本地自闭环、内置 URL 动作直接由 `cmd start` / `open` / `xdg-open` 调浏览器（不上报 IPC）、支持可选 `disabled` 状态项、叶子业务动作点击映射。详见 [`modules/tray_menu.md`](modules/tray_menu.md)。
+- **托盘与菜单调度**：纯配置驱动静态菜单树（`config.json`）、复选框菜单项（`checked`）本地翻转自闭环并上报、原生句柄索引与 `update` 属性微调、子菜单展开本地自闭环、内置 URL 动作直接由 `cmd start` / `open` / `xdg-open` 调浏览器（不上报 IPC）、支持可选 `disabled` 状态项、叶子业务动作点击映射。详见 [`modules/tray_menu.md`](modules/tray_menu.md)。
 - **系统通知分发**：Linux D-Bus 原位刷新（带容量上限防内存泄漏）、Windows Win32 `NIF_INFO` 现代 Toast 升格（PNG 安全解码）、macOS 裸二进制安全降级、大图标异常自愈不阻断正文。详见 [`modules/notification.md`](modules/notification.md)。

@@ -18,6 +18,11 @@
           "url": "https://example.com/docs"
         },
         {
+          "id": "auto-start",
+          "text": "开机自启动",
+          "checked": true
+        },
+        {
           "id": "check-update",
           "text": "检查更新"
         }

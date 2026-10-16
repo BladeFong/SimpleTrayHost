@@ -51,7 +51,7 @@
 
 ---
 
-## 4. 极简消息协议契约 (The 6 Atomic Messages)
+## 4. 核心消息协议契约 (Core Atomic Messages)
 
 ### 4.1 父进程 → 宿主（stdin）
 1. **`notify`**：请求宿主发起系统原生通知。
@@ -66,7 +66,17 @@
      "timeout": 5000
    }
    ```
-2. **`shutdown`**：请求宿主平稳退出并清理系统托盘。
+2. **`update`**：针对已存在菜单项定向更新文本摘要（Summary）、勾选标记（Checked）或禁用状态（Disabled）。仅就地微调原生控件属性，不改变菜单树结构。
+   ```json
+   {
+     "type": "update",
+     "id": "status-summary",
+     "text": "服务运行中 (端口: 8080)",
+     "checked": true,
+     "disabled": false
+   }
+   ```
+3. **`shutdown`**：请求宿主平稳退出并清理系统托盘。
    ```json
    {"type": "shutdown"}
    ```
@@ -76,13 +86,15 @@
    ```json
    {"type": "ready", "pid": 12345, "protocol": 1}
    ```
-2. **`click`**：**仅在用户点击了叶子业务动作项时触发**（配置中声明了 `id` 且无 `url` 的纯业务项，如“重启后台服务”；带有 `url` 的项由宿主直接打开浏览器，绝不上报）。
+2. **`click`**：在用户点击了叶子业务动作项时触发（带有 `url` 的项由宿主直接调浏览器本地自闭环，绝不上报；若被点击项为可勾选菜单，附带当次本地翻转后的最新 `checked` 状态）。
    ```json
    {"type": "click", "id": "restart-service"}
+   {"type": "click", "id": "auto-start", "checked": true}
    ```
-3. **`ack`**：通知派发确认，原样回传 `id`。
+3. **`ack`**：请求处理确认，回传指令 `id` 与 `ref`（支持 `ref: "notify"` 与 `ref: "update"`）。
    ```json
    {"type": "ack", "ref": "notify", "id": "notif-001"}
+   {"type": "ack", "ref": "update", "id": "status-summary"}
    ```
 4. **`error`**：运行时致命或非致命错误上报。
    ```json
@@ -99,6 +111,7 @@
 | `INVALID_JSON` | `false` | 输入非合法 JSON 语法 | 跳过本行脏数据，恢复读取下一行 |
 | `MESSAGE_TOO_LARGE` | `false` | 单行字节数超过 64KB | 排空超限行至 `\n`，恢复读取下一行 |
 | `UNKNOWN_TYPE` | `false` | 消息缺少 `type` 或类型未注册 | 忽略该消息，继续运行 |
+| `ITEM_NOT_FOUND` | `false` | `update` 指定的目标菜单项 ID 不存在 | 忽略该更新，继续运行 |
 | `RESOURCE_NOT_FOUND` | `false` | 通知大图标路径不存在或不可读 | 告警并平稳降级使用应用默认图标，通知照常发出 |
 | `TRAY_INIT_FAILED` | `true` | OS 平台原生托盘注册失败（如无 GUI 环境） | 上报错误后退出进程（code 1） |
 

@@ -52,6 +52,10 @@
           "type": "boolean",
           "description": "Whether the menu item is disabled/grayed out and non-interactive. Defaults to false."
         },
+        "checked": {
+          "type": "boolean",
+          "description": "Initial checked state for checkable menu items. When present, the item is rendered as a native checkbox."
+        },
         "submenu": {
           "type": "array",
           "description": "Nested submenu items. Handled natively by host without IPC.",

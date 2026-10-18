@@ -1,0 +1,272 @@
+//go:build windows
+
+package notify
+
+import (
+	"bytes"
+	"fmt"
+	"image/png"
+	"os"
+	"strings"
+	"sync"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"simple-tray-host/ipc"
+)
+
+const (
+	nimAdd    = 0x00000000
+	nimModify = 0x00000001
+	nimDelete = 0x00000002
+
+	nifMessage = 0x00000001
+	nifIcon    = 0x00000002
+	nifTip     = 0x00000004
+	nifInfo    = 0x00000010
+
+	niifNone      = 0x00000000
+	niifInfo      = 0x00000001
+	niifWarning   = 0x00000002
+	niifError     = 0x00000003
+	niifUser      = 0x00000004
+	niifLargeIcon = 0x00000020
+
+	hwndMessage = ^uintptr(2) // (HWND)-3 = HWND_MESSAGE
+)
+
+var (
+	user32   = windows.NewLazySystemDLL("user32.dll")
+	shell32  = windows.NewLazySystemDLL("shell32.dll")
+	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+
+	procShellNotifyIconW         = shell32.NewProc("Shell_NotifyIconW")
+	procRegisterClassExW         = user32.NewProc("RegisterClassExW")
+	procCreateWindowExW          = user32.NewProc("CreateWindowExW")
+	procDefWindowProcW           = user32.NewProc("DefWindowProcW")
+	procDestroyWindow            = user32.NewProc("DestroyWindow")
+	procGetModuleHandleW         = kernel32.NewProc("GetModuleHandleW")
+	procCreateIconFromResourceEx = user32.NewProc("CreateIconFromResourceEx")
+	procDestroyIcon              = user32.NewProc("DestroyIcon")
+)
+
+type notifyIconData struct {
+	cbSize            uint32
+	hWnd              uintptr
+	uID               uint32
+	uFlags            uint32
+	uCallbackMessage  uint32
+	hIcon             uintptr
+	szTip             [128]uint16
+	dwState           uint32
+	dwStateMask       uint32
+	szInfo            [256]uint16
+	uTimeoutOrVersion uint32
+	szInfoTitle       [64]uint16
+	dwInfoFlags       uint32
+	guidItem          [16]byte
+	hBalloonIcon      uintptr
+}
+
+type wndClassExW struct {
+	cbSize        uint32
+	style         uint32
+	lpfnWndProc   uintptr
+	cbClsExtra    int32
+	cbWndExtra    int32
+	hInstance     uintptr
+	hIcon         uintptr
+	hCursor       uintptr
+	hbrBackground uintptr
+	lpszMenuName  *uint16
+	lpszClassName *uint16
+	hIconSm       uintptr
+}
+
+// WindowsNotifier 基于 Win32 Shell_NotifyIconW 实现 Windows 平台的系统通知。
+type WindowsNotifier struct {
+	mu          sync.Mutex
+	hwnd        uintptr
+	uid         uint32
+	iconCreated bool
+}
+
+// NewWindowsNotifier 创建 WindowsNotifier 实例。
+func NewWindowsNotifier() *WindowsNotifier {
+	return &WindowsNotifier{
+		uid: 1001,
+	}
+}
+
+// DefaultNotifier 返回 Windows 平台的默认 Notifier 实现。
+func DefaultNotifier() Notifier {
+	return NewWindowsNotifier()
+}
+
+var (
+	winClassOnce sync.Once
+	winClassErr  error
+)
+
+func registerNotificationWindowClass() error {
+	className, err := windows.UTF16PtrFromString("SimpleTrayHostNotificationMsg")
+	if err != nil {
+		return err
+	}
+	hinstance, _, _ := procGetModuleHandleW.Call(0)
+	_ = procDefWindowProcW.Find()
+	wc := wndClassExW{
+		cbSize:        uint32(unsafe.Sizeof(wndClassExW{})),
+		lpfnWndProc:   procDefWindowProcW.Addr(),
+		hInstance:     hinstance,
+		lpszClassName: className,
+	}
+	_, _, _ = procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
+	return nil
+}
+
+func (n *WindowsNotifier) ensureWindow() error {
+	if n.hwnd != 0 {
+		return nil
+	}
+	winClassOnce.Do(func() {
+		winClassErr = registerNotificationWindowClass()
+	})
+	if winClassErr != nil {
+		return winClassErr
+	}
+
+	className, err := windows.UTF16PtrFromString("SimpleTrayHostNotificationMsg")
+	if err != nil {
+		return err
+	}
+	hinstance, _, _ := procGetModuleHandleW.Call(0)
+	hwnd, _, _ := procCreateWindowExW.Call(
+		0,
+		uintptr(unsafe.Pointer(className)),
+		0,
+		0,
+		0, 0, 0, 0,
+		hwndMessage,
+		0,
+		hinstance,
+		0,
+	)
+	if hwnd == 0 {
+		return fmt.Errorf("CreateWindowExW failed")
+	}
+	n.hwnd = hwnd
+
+	// 通过 NIM_ADD 登记通知图标句柄
+	nid := notifyIconData{
+		cbSize: uint32(unsafe.Sizeof(notifyIconData{})),
+		hWnd:   n.hwnd,
+		uID:    n.uid,
+		uFlags: nifMessage,
+	}
+	ret, _, _ := procShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&nid)))
+	if ret != 0 {
+		n.iconCreated = true
+	}
+	return nil
+}
+
+// Show 发射 Windows 原生气泡/Toast 通知。
+func (n *WindowsNotifier) Show(msg ipc.NotifyMsg) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	if err := n.ensureWindow(); err != nil {
+		return err
+	}
+
+	nid := notifyIconData{
+		cbSize: uint32(unsafe.Sizeof(notifyIconData{})),
+		hWnd:   n.hwnd,
+		uID:    n.uid,
+		uFlags: nifInfo,
+	}
+
+	if msg.Title != "" {
+		titleUTF16, err := windows.UTF16FromString(msg.Title)
+		if err == nil {
+			maxLen := len(nid.szInfoTitle) - 1
+			if len(titleUTF16) > maxLen {
+				titleUTF16 = titleUTF16[:maxLen]
+			}
+			copy(nid.szInfoTitle[:], titleUTF16)
+		}
+	}
+
+	if msg.Body != "" {
+		bodyUTF16, err := windows.UTF16FromString(msg.Body)
+		if err == nil {
+			maxLen := len(nid.szInfo) - 1
+			if len(bodyUTF16) > maxLen {
+				bodyUTF16 = bodyUTF16[:maxLen]
+			}
+			copy(nid.szInfo[:], bodyUTF16)
+		}
+	}
+
+	if strings.ToLower(msg.Urgency) == "critical" {
+		nid.dwInfoFlags = niifWarning
+	} else {
+		nid.dwInfoFlags = niifInfo
+	}
+
+	var hballoon uintptr
+	if msg.Icon != "" {
+		if data, err := os.ReadFile(msg.Icon); err == nil {
+			if _, err := png.Decode(bytes.NewReader(data)); err == nil {
+				if hicon, err := createHICONFromPNG(data); err == nil && hicon != 0 {
+					hballoon = hicon
+					nid.hBalloonIcon = hicon
+					nid.dwInfoFlags |= niifUser | niifLargeIcon
+				}
+			}
+		}
+	}
+	if hballoon != 0 {
+		defer procDestroyIcon.Call(hballoon)
+	}
+
+	action := uintptr(nimModify)
+	if !n.iconCreated {
+		action = uintptr(nimAdd)
+	}
+
+	ret, _, _ := procShellNotifyIconW.Call(action, uintptr(unsafe.Pointer(&nid)))
+	if ret == 0 {
+		if action == nimModify {
+			action = nimAdd
+			ret, _, _ = procShellNotifyIconW.Call(action, uintptr(unsafe.Pointer(&nid)))
+		}
+	}
+	if ret != 0 {
+		n.iconCreated = true
+	} else {
+		return fmt.Errorf("Shell_NotifyIconW failed")
+	}
+
+	return nil
+}
+
+func createHICONFromPNG(data []byte) (uintptr, error) {
+	if len(data) == 0 {
+		return 0, fmt.Errorf("empty icon data")
+	}
+	ret, _, _ := procCreateIconFromResourceEx.Call(
+		uintptr(unsafe.Pointer(&data[0])),
+		uintptr(len(data)),
+		1,          // fIcon = TRUE
+		0x00030000, // dwVer = 0x00030000
+		32,         // cxDesired
+		32,         // cyDesired
+		0,          // lrDefaultColor
+	)
+	if ret == 0 {
+		return 0, fmt.Errorf("CreateIconFromResourceEx failed")
+	}
+	return ret, nil
+}

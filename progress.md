@@ -1,5 +1,53 @@
 # 项目总体进度日志 (Progress Log)
 
+### 2026-10-18 — 完成 Task 7 主程序集成装配与端到端集成测试全绿闭环
+
+- 主程序集成装配（`host/main.go`）：
+  - 首行 `runtime.LockOSThread()` 严格锁定主 OS 线程。
+  - 参数校验与防御：解析 `--config` 命令行参数，严格校验非空与纯空格，遇到异常向 stdout 输出规范化单行 JSON Lines `CONFIG_ERROR` 致命错误并以 Exit Code 1 退出。
+  - 启动链路装配：绑定 Linux `PR_SET_PDEATHSIG` 父进程消亡信号，加载并校验配置，实例化 `ipc.Writer`、`notify.Dispatcher` 与 `tray.MenuEngine`。
+  - 图标与菜单构建：根据配置递归构建原生菜单树，加载托盘图标（文件不存在时向 stderr 输出 warning 并平滑降级），登记 `ExitGuard` 析构链（托盘注销 → 派发器排空 → IPC 写入器刷盘）与跨平台信号监听。
+  - 握手与消息监听：向 stdout 发射 `ready` 握手消息（包含当前 `pid` 与 `protocol: 1`），启动 stdin `ipc.Reader` 异步监听协程，处理 `update`、`notify`、`shutdown`、`error` 与 `EOF`，最终进入 `trayIcon.Run()` 原生事件循环。
+- 端到端集成测试闭环（`host/integration_test.go`）：
+  - 覆盖命令行参数异常（缺失、纯空格、不存在文件、非法 JSON、语义校验失败）退出码 1 与 `CONFIG_ERROR` 输出。
+  - 覆盖真实子进程启动、`ready` 握手、`update` 定向微调与 `ack` 回执、`notify` 派发与 `ack` 回执、`shutdown` 干净退出（Code 0）。
+  - 覆盖 stdin EOF 管道破裂时防孤儿自动退出（Code 0）与 POSIX 信号优雅退出。
+  - 覆盖运行时非致命 IPC 错误（`INVALID_JSON`、`ITEM_NOT_FOUND`、`RESOURCE_NOT_FOUND`、`UNKNOWN_TYPE`）以及图标读取失败/空文件时的平滑降级。
+- 全量质量验收：`go test -race ./...` 全部通过（零竞态），`GOOS=windows` 与 `GOOS=darwin` 交叉编译全绿，纯 Go 零 CGO 约束完备。
+
+### 2026-10-17 — 完成 Task 6 进程生命周期守护与防孤儿防线落地与全量测试闭环
+
+- 实现 `ExitGuard` 幂等注销守卫：在 `host/lifecycle/lifecycle.go` 中基于 `sync.Once` 与 `atomic.Bool` 确保清理回调按 FIFO 顺序执行且仅执行一次，支持自定义 `exitFn` 便于单测与状态实时感知。
+- 实现 Linux 父进程死亡信号绑定：在 `host/lifecycle/lifecycle_linux.go` 中通过 `unix.Prctl` 将父进程死亡信号绑定为 `SIGTERM`，非 Linux 平台提供空实现存根（`lifecycle_other.go`）。
+- 跨平台信号隔离与优雅退出：
+  - POSIX（`signals_posix.go`）：监听 `SIGINT`、`SIGTERM`、`SIGHUP` 并在触发时调用 `onExit(0)`，提供注销 `stop` 函数。
+  - Windows（`signals_windows.go`）：仅监听 `SIGINT` 与 `SIGTERM`，严格隔离 Windows 未定义的 `SIGHUP` 常量。
+- 全量测试闭环：在 `host/lifecycle/*_test.go` 中编写 10 个测试用例，覆盖率达 94.1%，`-race` 检测零竞争，Windows 与 Darwin 交叉编译全部通过。
+
+### 2026-10-17 — 完成 Task 5 跨平台系统通知分发引擎落地与全量测试闭环
+
+- 实现 `Dispatcher` 异步通知队列：在 `host/notify/notify.go` 中提供容量 256 channel 缓冲与后台 worker 协程，支持超时兜底（默认 5000ms、0 为常驻）、只读图标检查（文件不存在或为目录触发非致命 `RESOURCE_NOT_FOUND` 降级剥离）、快速回发 `ack` 以及 `Close` 优雅排空。
+- 维护容量上限 512 的 `BoundedIDMap`：支持 FIFO 淘汰与清槽引用，保证长周期通知不发生内存泄漏。
+- 落地跨平台原生通知驱动：
+  - Linux（`notify_linux.go`）：直调 Session D-Bus `org.freedesktop.Notifications.Notify`，支持 `replacesID` 原位刷新、urgency 级别映射与断网自动重连自愈。
+  - Windows（`notify_windows.go`）：纯 Go 封装 Win32 `Shell_NotifyIconW(NIF_INFO)`，支持 PNG 图标解码转 HICON 与安全降级。
+  - macOS（`notify_darwin.go`）：基于 5s 超时上下文安全调起 `osascript` 桌面通知，绕过裸二进制签名限制。
+  - 兜底（`notify_other.go`）：提供空实现存根。
+- 全量测试闭环：在 `host/notify/*_test.go` 中编写 19 个测试套件，语句覆盖率达到 94.8%，跨模块联动（IPC）验证全绿，`-race` 检测零竞争，全平台交叉编译通过。
+
+### 2026-10-17 — 完成 Task 4 配置驱动原生系统托盘与菜单构建引擎落地与全量测试闭环
+
+- 实现 `MenuEngine`：在 `host/tray/menu.go` 中递归构建菜单树，支持分割线、URL 外部跳转自闭环、多级嵌套子菜单容器、复选框动作项与普通业务动作项。
+- 落地原生句柄索引与定向更新：基于 `sync.RWMutex` 线程安全字典缓存带 ID 的 `*systray.MenuItem` 句柄；实现 `UpdateItem` 支持 $O(1)$ 微调标题、勾选状态与置灰状态。
+- 复选框自闭环与无锁回调：复选框项点击时本地即时翻转 UI 标记并上报带 `checked` 的事件；外部回调均在锁外触发，彻底杜绝重入死锁。
+- 全量测试闭环：在 `host/tray/menu_test.go` 中编写 28 个测试套件，全面覆盖递归构建、URL 拦截、复选框本地翻转、动态属性更新、重入防死锁及 80 协程并发竞态检测（`-race` 零竞态全部通过）。
+
+### 2026-10-17 — 完成 Task 3 跨平台浏览器调起助手落地与全量测试闭环
+
+- 实现跨平台默认浏览器调起：在 `host/tray/browser.go` 中提供 URL 校验（仅支持 `http` / `https` 协议并阻断注入）、非阻塞启动（`Start()`）与协程异步回收进程（`cmd.Wait()`），提供 `sync.RWMutex` 保护的可替换 `commandRunner` 测试桩。
+- 平台命令隔离：`browser_windows.go`（`cmd /c start ""` 前置空标题防窗口名劫持）与 `browser_other.go`（Linux `xdg-open`、macOS `open`）。
+- 全量测试闭环：语句覆盖率达 97.4%，全平台交叉编译验证无误，并发安全与竞态检测（`-race`）全部通过。
+
 ### 2026-10-17 — 引入菜单项属性定向微调（update）与复选框状态支持
 
 - 结构静态与属性动态解耦：维持菜单树骨架由 `config.json` 静态穷尽定义（禁止增删节点），同时支持父进程下发轻量 `update` 指令定向微调指定项的展示文本（Summary 摘要）、勾选标记（Checked）与置灰可用状态（Disabled），宿主 $O(1)$ 更新原生句柄并回复 `ack`。

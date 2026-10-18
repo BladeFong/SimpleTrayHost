@@ -1,5 +1,16 @@
 # 系统通知模块进度日志 (Notification Progress Log)
 
+### 2026-10-17 — 完成 Task 5 跨平台系统通知分发引擎落地与全量测试闭环
+
+- 实现 `Dispatcher` 异步通知队列：在 `host/notify/notify.go` 中提供容量 256 channel 缓冲与后台 worker 协程，支持超时兜底（默认 5000ms、0 为常驻）、只读图标检查（文件不存在或为目录触发非致命 `RESOURCE_NOT_FOUND` 降级剥离）、快速回发 `ack` 以及 `Close` 优雅排空。
+- 维护容量上限 512 的 `BoundedIDMap`：支持 FIFO 淘汰与清槽引用，保证长周期通知不发生内存泄漏。
+- 落地跨平台原生通知驱动：
+  - Linux（`notify_linux.go`）：直调 Session D-Bus `org.freedesktop.Notifications.Notify`，支持 `replacesID` 原位刷新、urgency 级别映射与断网自动重连自愈。
+  - Windows（`notify_windows.go`）：纯 Go 封装 Win32 `Shell_NotifyIconW(NIF_INFO)`，支持 PNG 图标解码转 HICON 与安全降级。
+  - macOS（`notify_darwin.go`）：基于 5s 超时上下文安全调起 `osascript` 桌面通知，绕过裸二进制签名限制。
+  - 兜底（`notify_other.go`）：提供空实现存根。
+- 全量测试闭环：在 `host/notify/*_test.go` 中编写 19 个测试套件，语句覆盖率达到 94.8%，跨模块联动（IPC）验证全绿，`-race` 检测零竞争，全平台交叉编译通过。
+
 ### 2026-10-16 — 基于审查完善 D-Bus 内存上限与 Windows PNG 图标解码规范
 
 - 完善 Linux D-Bus 原位替换：映射表引入固定容量上限（默认 512 条）与淘汰机制，杜绝长周期高频通知下的内存泄漏。

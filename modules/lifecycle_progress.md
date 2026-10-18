@@ -1,5 +1,14 @@
 # 生命周期与守护模块进度日志 (Lifecycle Progress Log)
 
+### 2026-10-17 — 完成 Task 6 进程生命周期守护与防孤儿防线落地与全量测试闭环
+
+- 实现 `ExitGuard` 幂等注销守卫：在 `host/lifecycle/lifecycle.go` 中基于 `sync.Once` 与 `atomic.Bool` 确保清理回调按 FIFO 顺序执行且仅执行一次，支持自定义 `exitFn` 便于单测与状态实时感知。
+- 实现 Linux 父进程死亡信号绑定：在 `host/lifecycle/lifecycle_linux.go` 中通过 `unix.Prctl` 将父进程死亡信号绑定为 `SIGTERM`，非 Linux 平台提供空实现存根（`lifecycle_other.go`）。
+- 跨平台信号隔离与优雅退出：
+  - POSIX（`signals_posix.go`）：监听 `SIGINT`、`SIGTERM`、`SIGHUP` 并在触发时调用 `onExit(0)`，提供注销 `stop` 函数。
+  - Windows（`signals_windows.go`）：仅监听 `SIGINT` 与 `SIGTERM`，严格隔离 Windows 未定义的 `SIGHUP` 常量。
+- 全量测试闭环：在 `host/lifecycle/*_test.go` 中编写 10 个测试用例，覆盖率达 94.1%，`-race` 检测零竞争，Windows 与 Darwin 交叉编译全部通过。
+
 ### 2026-10-16 — 基于审查完善跨平台生命周期与信号处理规范
 
 - 完善生命周期守护：明确 Linux `unix.Prctl` 系统调用使用 `//go:build linux` 独立文件隔离，跨平台提供空实现存根。

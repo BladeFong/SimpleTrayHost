@@ -1,5 +1,7 @@
 # Binaries
 bin/
+simple-tray-host
+host/simple-tray-host
 *.exe
 *.dll
 *.so

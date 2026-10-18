@@ -172,17 +172,17 @@
   func (m *MenuEngine) UpdateItem(id string, text *string, checked *bool, disabled *bool) error
   ```
 
-- [ ] **Step 1: 编写托盘菜单构建与属性定向更新测试**
+- [x] **Step 1: 编写托盘菜单构建与属性定向更新测试**
   在 `host/tray/menu_test.go` 中测试：菜单项原生映射、句柄索引登记、勾选项本地点击翻转、`UpdateItem` 动态调整标题/勾选/禁用、未找到 ID 抛出 `ITEM_NOT_FOUND`。
-- [ ] **Step 2: 运行测试验证失败**
+- [x] **Step 2: 运行测试验证失败**
   运行 `go test ./tray/...` 确认失败。
-- [ ] **Step 3: 实现托盘菜单构建引擎与定向更新能力**
+- [x] **Step 3: 实现托盘菜单构建引擎与定向更新能力**
   - 在 `host/tray/menu.go` 中实现 `Build()`：递归遍历 `Config.Menu`，对 `url` 项绑定 `LaunchBrowser` 本地直调；对普通动作项与勾选项分别调用 `systray.AddMenuItem` 与 `systray.AddMenuItemCheckbox`；对 `disabled: true` 项设置置灰；收集全部具有 `id` 的原生项句柄至线程安全映射表 `map[string]*systray.MenuItem`。
   - 实现勾选型项点击事件：本地即时翻转 UI 状态并向回调传递最新 `checked` 布尔值。
   - 实现 `UpdateItem(id string, text *string, checked *bool, disabled *bool) error`：$O(1)$ 查找原生句柄并安全调用 `SetTitle`、`Check/Uncheck`、`Enable/Disable`。
-- [ ] **Step 4: 运行测试验证全部通过**
+- [x] **Step 4: 运行测试验证全部通过**
   运行 `go test -v ./tray/...` 确认测试通过。
-- [ ] **Step 5: 确认并记录成果**
+- [x] **Step 5: 确认并记录成果**
   验证托盘菜单树构建与定向属性微调完整闭环。
 
 ---
@@ -209,18 +209,18 @@
   func (d *Dispatcher) Close()
   ```
 
-- [ ] **Step 1: 编写通知参数默认值、大图标回退与 LRU 映射测试**
+- [x] **Step 1: 编写通知参数默认值、大图标回退与 LRU 映射测试**
   在 `host/notify/notify_test.go` 中编写测试：timeout 默认 5000ms、urgency 级别映射、大图标不存在时产生 `RESOURCE_NOT_FOUND` 但通知继续派发、Linux D-Bus ID 映射表上限 512 条超额淘汰。
-- [ ] **Step 2: 运行测试验证失败**
+- [x] **Step 2: 运行测试验证失败**
   运行 `go test ./notify/...` 确认失败。
-- [ ] **Step 3: 实现平台原生通知派发器与异步回执管道**
+- [x] **Step 3: 实现平台原生通知派发器与异步回执管道**
   - 在 `host/notify/notify.go` 中实现带容量限制的 bounded map 及异步 worker 派发器，派发后调用 `writer.Send(AckMsg)`.
   - 在 `host/notify/notify_linux.go` 中对接 `godbus/dbus/v5` 的 `org.freedesktop.Notifications`，支持 `replacesId` 原位更新。
   - 在 `host/notify/notify_windows.go` 中通过纯 Go `syscall.SyscallN` 直调 Win32 `Shell_NotifyIconW(NIF_INFO)`，通过 `image/png` 解码大图标生成 HICON。
   - 在 `host/notify/notify_darwin.go` 中实现 macOS 裸二进制安全降级展示。
-- [ ] **Step 4: 运行测试验证全部通过**
+- [x] **Step 4: 运行测试验证全部通过**
   运行 `go test -v ./notify/...` 确认测试通过。
-- [ ] **Step 5: 确认并记录成果**
+- [x] **Step 5: 确认并记录成果**
   验证跨平台通知抽象与降级自愈逻辑。
 
 ---
@@ -246,19 +246,19 @@
   func (g *ExitGuard) Exit(code int)
   ```
 
-- [ ] **Step 1: 编写 ExitGuard 幂等性与退出码单元测试**
+- [x] **Step 1: 编写 ExitGuard 幂等性与退出码单元测试**
   在 `host/lifecycle/lifecycle_test.go` 中测试 `ExitGuard.Exit(0)` 重复调用时清理回调仅触发一次。
-- [ ] **Step 2: 运行测试验证失败**
+- [x] **Step 2: 运行测试验证失败**
   运行 `go test ./lifecycle/...` 确认失败。
-- [ ] **Step 3: 实现三道防孤儿防线与平台信号隔离**
+- [x] **Step 3: 实现三道防孤儿防线与平台信号隔离**
   - 在 `host/lifecycle/lifecycle_linux.go` 中使用 `//go:build linux` 封装 `unix.Prctl(unix.PR_SET_PDEATHSIG, uintptr(syscall.SIGTERM), 0, 0, 0)`。
   - 在 `host/lifecycle/lifecycle_other.go` 中提供空实现存根。
   - 在 `host/lifecycle/signals_posix.go` 中使用 `//go:build !windows` 监听 `SIGINT`, `SIGTERM`, `SIGHUP`。
   - 在 `host/lifecycle/signals_windows.go` 中仅监听 `SIGINT`, `SIGTERM`。
   - 在 `host/lifecycle/lifecycle.go` 中实现 `sync.Once` 幂等清理器与 stdin EOF 快速自杀机制。
-- [ ] **Step 4: 运行测试验证全部通过**
+- [x] **Step 4: 运行测试验证全部通过**
   运行 `go test -v ./lifecycle/...` 确认测试通过。
-- [ ] **Step 5: 确认并记录成果**
+- [x] **Step 5: 确认并记录成果**
   验证 ExitGuard 与多平台信号绑定正确性。
 
 ---
@@ -273,15 +273,15 @@
 - Consumes: `host/config`, `host/ipc`, `host/tray`, `host/notify`, `host/lifecycle`, `gogpu/systray`
 - Produces: `simple-tray-host` 可执行产物
 
-- [ ] **Step 1: 编写子进程端到端集成测试**
+- [x] **Step 1: 编写子进程端到端集成测试**
   在 `host/integration_test.go` 中启动编译后的宿主进程，模拟 stdin/stdout 交互：
   - 启动后接收 `ready` 握手（验证 `pid` 与 `protocol: 1`）。
   - 向 stdin 注入 `notify` 指令，断言收到匹配的 `ack`。
   - 向 stdin 注入 `update` 指令，断言收到匹配的 `ack`。
   - 向 stdin 注入 `shutdown` 指令，断言子进程退出且退出码为 0。
-- [ ] **Step 2: 运行测试验证失败**
+- [x] **Step 2: 运行测试验证失败**
   运行测试验证由于缺少 `main.go` 入口而失败。
-- [ ] **Step 3: 实现 `main.go` 全流程编排**
+- [x] **Step 3: 实现 `main.go` 全流程编排**
   - 开头调用 `runtime.LockOSThread()` 锁定主线程。
   - 解析命令行 `--config` 参数并读取配置；配置失败输出 `CONFIG_ERROR` 并 Exit Code 1。
   - 设置 `SetupParentDeathSignal()` 与信号监听器。
@@ -289,9 +289,9 @@
   - 调用 `systray.Run(onReady, onExit)`：
     - `onReady`: 递归构建托盘与菜单，输出 `ready` 消息，启动 `ipc.Reader` 协程侦听 stdin；若读到 EOF 立即触发 `ExitGuard(0)`。
     - `onExit`: 原生注销托盘句柄。
-- [ ] **Step 4: 运行集成测试验证通过**
+- [x] **Step 4: 运行集成测试验证通过**
   运行 `go test -v -run TestEndToEnd ./...` 验证子进程生命周期闭环。
-- [ ] **Step 5: 确认并记录成果**
+- [x] **Step 5: 确认并记录成果**
   全量单元测试与端到端测试均绿色通过。
 
 ---

@@ -1,5 +1,9 @@
 # 项目总体进度日志 (Progress Log)
 
+### 2026-10-18 — 编写 GitHub 仓库官方 README.md 与集成指南
+
+- 完善开源仓库主页文档：在根目录创建 `README.md`，面向开发者详尽阐述“单入口伴生进程架构”、资源存放约定（`resources/`）、自动化集成配置（Git Submodule / 构建脚本自动拉取）、单行交叉编译打包流水线、业务主程序运行时生命周期管理与 IPC 协议速查。
+
 ### 2026-10-18 — Windows 高分屏 High-DPI 渲染适配与字体清晰化闭环
 
 - 高分屏菜单清晰度优化：在 `host/dpi_windows.go` 中通过 `user32.dll` 声明 `SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)`（并向下兼容 `SetProcessDpiAwareness` 与 `SetProcessDPIAware`）。

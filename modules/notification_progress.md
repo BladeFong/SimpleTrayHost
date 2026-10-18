@@ -1,5 +1,11 @@
 # 系统通知模块进度日志 (Notification Progress Log)
 
+### 2026-10-18 — Windows 托盘通知挂接复用、Critical 警报区分与通知中心归档结论明确
+
+- 活跃托盘窗口复用：在 `host/notify/notify_windows.go` 中通过 `FindWindowExW` 动态定位 `GoGPUSystrayMsg` 托盘窗口，直接向既有托盘句柄发送 `NIM_MODIFY` 发射通知，杜绝重复创建窗口导致的幽灵占位与托盘图标被隐藏问题。
+- 紧急通知分级支持：`critical` 级别通知准确配置 `NIIF_ERROR`（0x03），触发系统红色错误警示角标与警告音；`normal` 级别配置 `NIIF_INFO`（0x01）。
+- 确认 Windows 通知中心归档约束：实测与技术求证确认 `Shell_NotifyIconW` 气泡通知为 Transient 瞬时类型，不留存 `Win + N` 操作中心；确立宿主免注册表污染的便携式设计边界。
+
 ### 2026-10-17 — 完成 Task 5 跨平台系统通知分发引擎落地与全量测试闭环
 
 - 实现 `Dispatcher` 异步通知队列：在 `host/notify/notify.go` 中提供容量 256 channel 缓冲与后台 worker 协程，支持超时兜底（默认 5000ms、0 为常驻）、只读图标检查（文件不存在或为目录触发非致命 `RESOURCE_NOT_FOUND` 降级剥离）、快速回发 `ack` 以及 `Close` 优雅排空。

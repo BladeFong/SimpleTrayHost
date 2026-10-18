@@ -1,5 +1,17 @@
 # 项目总体进度日志 (Progress Log)
 
+### 2026-10-18 — Windows 高分屏 High-DPI 渲染适配与字体清晰化闭环
+
+- 高分屏菜单清晰度优化：在 `host/dpi_windows.go` 中通过 `user32.dll` 声明 `SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)`（并向下兼容 `SetProcessDpiAwareness` 与 `SetProcessDPIAware`）。
+- 解决高分辨率显示器（125%/150%/200% 缩放）下上下文菜单因系统位图拉伸造成的字体模糊，实现 1:1 物理像素矢量渲染与 ClearType 亚像素抗锯齿。
+
+### 2026-10-18 — Windows 托盘通知挂接复用、Critical 警报区分与通知中心归档结论明确
+
+- 活跃托盘窗口复用：在 `host/notify/notify_windows.go` 中通过 `FindWindowExW` 动态定位 `GoGPUSystrayMsg` 托盘窗口，直接向既有托盘句柄发送 `NIM_MODIFY` 发射通知，杜绝重复创建窗口导致的幽灵占位与托盘图标被隐藏问题。
+- 紧急通知分级支持：`critical` 级别通知准确配置 `NIIF_ERROR`（0x03），触发系统红色错误警示角标与警告音；`normal` 级别配置 `NIIF_INFO`（0x01）。
+- 确认 Windows 通知中心归档约束：实测与技术求证确认 `Shell_NotifyIconW` 气泡通知为 Transient 瞬时类型，不留存 `Win + N` 操作中心；确立宿主免注册表污染的便携式设计边界。
+- 编译期测试预览隔离闭环：引入 `host/demo.go`（`//go:build demo`）与 `host/demo_stub.go`（`//go:build !demo`），通过 `go build -tags demo` 产出内置测试数据的可交互预览程序 `bin/simple-tray-preview.exe` 与双击脚本 `bin/run-preview.bat`，保证正式包 `bin/simple-tray-host.exe` 零测试代码污染。
+
 ### 2026-10-18 — 完成 Task 7 主程序集成装配与端到端集成测试全绿闭环
 
 - 主程序集成装配（`host/main.go`）：

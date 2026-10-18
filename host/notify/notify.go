@@ -24,6 +24,28 @@ type Notifier interface {
 	Show(msg ipc.NotifyMsg) error
 }
 
+// TrayNotificationHandler 定义附着于既有系统托盘图标上的通知处理函数接口。
+type TrayNotificationHandler func(msg ipc.NotifyMsg) error
+
+var (
+	trayHandlerMu sync.RWMutex
+	trayHandler   TrayNotificationHandler
+)
+
+// RegisterTrayHandler 注册已就绪的原生系统托盘通知通道（如 systray.ShowNotification）。
+func RegisterTrayHandler(handler TrayNotificationHandler) {
+	trayHandlerMu.Lock()
+	defer trayHandlerMu.Unlock()
+	trayHandler = handler
+}
+
+// GetTrayHandler 获取当前已注册的托盘通知处理器。
+func GetTrayHandler() TrayNotificationHandler {
+	trayHandlerMu.RLock()
+	defer trayHandlerMu.RUnlock()
+	return trayHandler
+}
+
 // ParseUrgency 解析 urgency 字符串，映射为规范化的紧急度级别：
 // low: 0, normal/default: 1, critical: 2。
 func ParseUrgency(urgency string) byte {

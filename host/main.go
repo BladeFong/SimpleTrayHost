@@ -36,6 +36,11 @@ func main() {
 	flag.StringVar(&configPath, "config", "", "path to JSON configuration file")
 	flag.Parse()
 
+	// 编译期条件分支：若带有 demo 构建标签且无参运行，则启动内置测试预览
+	if handleDemoBuild(configPath) {
+		return
+	}
+
 	if strings.TrimSpace(configPath) == "" {
 		sendFatalDirect(ipc.NewErrorMsg(ipc.ErrCodeConfigError, "missing required --config parameter", true))
 	}
@@ -73,6 +78,10 @@ func main() {
 
 	// 7. 实例化系统托盘并加载图标与元数据
 	trayIcon := systray.New()
+	notify.RegisterTrayHandler(func(msg ipc.NotifyMsg) error {
+		trayIcon.ShowNotification(msg.Title, msg.Body)
+		return nil
+	})
 	trayIcon.SetTooltip(cfg.Tooltip)
 	trayIcon.SetMenu(menu)
 	if cfg.Icon != "" {

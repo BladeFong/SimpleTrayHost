@@ -33,3 +33,6 @@
    - 仅对具备 `id` 且无 `url` 的叶子业务动作项注册回调并向 stdout 输出 `{"type":"click", "id":"..."}`。
 6. **配置校验防冲突**：
    - 启动加载配置时深度优先遍历整棵菜单树，发现重复叶子 `id` 直接报错 `CONFIG_ERROR` 并退出，防范配置歧义。
+7. **Windows 高分屏 High-DPI 矢量渲染适配**：
+   - 现象：在 Windows 11 高分屏笔记本（125%、150%、200% 缩放比例）下，默认 DPI Unaware 会导致 DWM 对上下文菜单执行低清位图拉伸，字体模糊。
+   - 决策：在 Windows 进程初始化时声明 `SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)`，由 Windows DWM 直接以 1:1 原生物理像素绘制菜单文字并开启 ClearType，呈现锐利高清字体。

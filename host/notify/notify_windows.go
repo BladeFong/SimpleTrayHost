@@ -48,6 +48,7 @@ var (
 	procGetModuleHandleW         = kernel32.NewProc("GetModuleHandleW")
 	procCreateIconFromResourceEx = user32.NewProc("CreateIconFromResourceEx")
 	procDestroyIcon              = user32.NewProc("DestroyIcon")
+	procFindWindowExW            = user32.NewProc("FindWindowExW")
 )
 
 type notifyIconData struct {
@@ -171,8 +172,100 @@ func (n *WindowsNotifier) ensureWindow() error {
 	return nil
 }
 
+func findSystrayWindow() (uintptr, uint32) {
+	className, err := windows.UTF16PtrFromString("GoGPUSystrayMsg")
+	if err != nil {
+		return 0, 0
+	}
+	hwnd, _, _ := procFindWindowExW.Call(
+		hwndMessage,
+		0,
+		uintptr(unsafe.Pointer(className)),
+		0,
+	)
+	if hwnd != 0 {
+		return hwnd, 1
+	}
+	return 0, 0
+}
+
+func showOnTrayWindow(hwnd uintptr, uid uint32, msg ipc.NotifyMsg) error {
+	nid := notifyIconData{
+		cbSize: uint32(unsafe.Sizeof(notifyIconData{})),
+		hWnd:   hwnd,
+		uID:    uid,
+		uFlags: nifInfo,
+	}
+
+	if msg.Title != "" {
+		titleUTF16, err := windows.UTF16FromString(msg.Title)
+		if err == nil {
+			maxLen := len(nid.szInfoTitle) - 1
+			if len(titleUTF16) > maxLen {
+				titleUTF16 = titleUTF16[:maxLen]
+			}
+			copy(nid.szInfoTitle[:], titleUTF16)
+		}
+	}
+
+	if msg.Body != "" {
+		bodyUTF16, err := windows.UTF16FromString(msg.Body)
+		if err == nil {
+			maxLen := len(nid.szInfo) - 1
+			if len(bodyUTF16) > maxLen {
+				bodyUTF16 = bodyUTF16[:maxLen]
+			}
+			copy(nid.szInfo[:], bodyUTF16)
+		}
+	}
+
+	if strings.ToLower(msg.Urgency) == "critical" {
+		nid.dwInfoFlags = niifError
+	} else {
+		nid.dwInfoFlags = niifInfo
+	}
+
+	var hballoon uintptr
+	if msg.Icon != "" {
+		if data, err := os.ReadFile(msg.Icon); err == nil {
+			if _, err := png.Decode(bytes.NewReader(data)); err == nil {
+				if hicon, err := createHICONFromPNG(data); err == nil && hicon != 0 {
+					hballoon = hicon
+					nid.hBalloonIcon = hicon
+					nid.dwInfoFlags |= niifUser | niifLargeIcon
+				}
+			}
+		}
+	}
+	if hballoon != 0 {
+		defer procDestroyIcon.Call(hballoon)
+	}
+
+	ret, _, _ := procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
+	if ret == 0 {
+		return fmt.Errorf("Shell_NotifyIconW NIM_MODIFY on tray window failed")
+	}
+	return nil
+}
+
 // Show 发射 Windows 原生气泡/Toast 通知。
 func (n *WindowsNotifier) Show(msg ipc.NotifyMsg) error {
+	// 1. 优先尝试直接挂接活跃的系统托盘窗口 (GoGPUSystrayMsg)，复用既有图标向 Explorer 发送 NIM_MODIFY。
+	// 这确保：
+	// a) 严格遵照 msg.Urgency 设置 dwInfoFlags (critical -> niifError, normal -> niifInfo)；
+	// b) 触发系统级醒目警报音效与错误/通知角标；
+	// c) 绝不创建幽灵托盘占位或导致托盘图标被覆盖隐藏。
+	if hwnd, uid := findSystrayWindow(); hwnd != 0 {
+		if err := showOnTrayWindow(hwnd, uid, msg); err == nil {
+			return nil
+		}
+	}
+
+	// 2. 若直接挂接失败，降级调用已注册的外部托盘处理器。
+	if handler := GetTrayHandler(); handler != nil {
+		return handler(msg)
+	}
+
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
@@ -210,7 +303,7 @@ func (n *WindowsNotifier) Show(msg ipc.NotifyMsg) error {
 	}
 
 	if strings.ToLower(msg.Urgency) == "critical" {
-		nid.dwInfoFlags = niifWarning
+		nid.dwInfoFlags = niifError
 	} else {
 		nid.dwInfoFlags = niifInfo
 	}

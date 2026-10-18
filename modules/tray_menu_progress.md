@@ -1,5 +1,10 @@
 # 托盘与菜单模块进度日志 (Tray Menu Progress Log)
 
+### 2026-10-18 — Windows 高分屏 High-DPI 渲染适配与字体清晰化闭环
+
+- 高分屏菜单清晰度优化：在 `host/dpi_windows.go` 中通过 `user32.dll` 声明 `SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)`（并向下兼容 `SetProcessDpiAwareness` 与 `SetProcessDPIAware`）。
+- 解决高分辨率显示器（125%/150%/200% 缩放）下上下文菜单因系统位图拉伸造成的字体模糊，实现 1:1 物理像素矢量渲染与 ClearType 亚像素抗锯齿。
+
 ### 2026-10-17 — 完成 Task 4 配置驱动原生系统托盘与菜单构建引擎落地与全量测试闭环
 
 - 实现 `MenuEngine`：在 `host/tray/menu.go` 中递归构建菜单树，支持分割线、URL 外部跳转自闭环、多级嵌套子菜单容器、复选框动作项与普通业务动作项。

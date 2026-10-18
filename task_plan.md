@@ -7,12 +7,12 @@
 
 | 模块名称 | 业务耦合边界 | 核心职责 | 当前状态 | 模块设计文档 | 模块进度日志 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **IPC 协议与通信** (`ipc`) | 进程间通信层 | stdio 极简 6 消息帧编解码、缓冲区背压控制、叶子点击转发与通知派发 | 设计规范锁定 | [`modules/ipc.md`](modules/ipc.md)（详见 [`spec`](docs/superpowers/specs/2026-10-16-ipc-design.md)） | [`modules/ipc_progress.md`](modules/ipc_progress.md) |
-| **生命周期守护** (`lifecycle`) | 进程治理层 | 配置加载与就绪握手、stdin EOF 毫秒级自杀、内核死亡信号绑定与资源注销 | 设计规范锁定 | [`modules/lifecycle.md`](modules/lifecycle.md)（详见 [`spec`](docs/superpowers/specs/2026-10-16-lifecycle-design.md)） | [`modules/lifecycle_progress.md`](modules/lifecycle_progress.md) |
-| **托盘与菜单调度** (`tray_menu`) | 原生 UI 呈现层 | 本地配置驱动构建、多层子菜单本地展开自闭环、叶子动作点击映射、托盘图标与 Tooltip | 设计规范锁定 | [`modules/tray_menu.md`](modules/tray_menu.md)（详见 [`spec`](docs/superpowers/specs/2026-10-16-tray-menu-design.md)） | [`modules/tray_menu_progress.md`](modules/tray_menu_progress.md) |
-| **系统通知分发** (`notification`) | 系统服务对接层 | 纯 Go D-Bus (Linux) 与 Win32 原生通知、大图标只读与尽力而为降级机制 | 设计规范锁定 | [`modules/notification.md`](modules/notification.md)（详见 [`spec`](docs/superpowers/specs/2026-10-16-notification-design.md)） | [`modules/notification_progress.md`](modules/notification_progress.md) |
+| **IPC 协议与通信** (`ipc`) | 进程间通信层 | stdio 极简 6 消息帧编解码、缓冲区背压控制、叶子点击转发与通知派发 | 实现完成并通过测试 | [`modules/ipc.md`](modules/ipc.md)（详见 [`spec`](docs/superpowers/specs/2026-10-16-ipc-design.md)） | [`modules/ipc_progress.md`](modules/ipc_progress.md) |
+| **生命周期守护** (`lifecycle`) | 进程治理层 | 配置加载与就绪握手、stdin EOF 毫秒级自杀、内核死亡信号绑定与资源注销 | 实现完成并通过测试 | [`modules/lifecycle.md`](modules/lifecycle.md)（详见 [`spec`](docs/superpowers/specs/2026-10-16-lifecycle-design.md)） | [`modules/lifecycle_progress.md`](modules/lifecycle_progress.md) |
+| **托盘与菜单调度** (`tray_menu`) | 原生 UI 呈现层 | 本地配置驱动构建、多层子菜单本地展开自闭环、叶子动作点击映射、托盘图标与 Tooltip | 实现完成并通过测试 | [`modules/tray_menu.md`](modules/tray_menu.md)（详见 [`spec`](docs/superpowers/specs/2026-10-16-tray-menu-design.md)） | [`modules/tray_menu_progress.md`](modules/tray_menu_progress.md) |
+| **系统通知分发** (`notification`) | 系统服务对接层 | 纯 Go D-Bus (Linux) 与 Win32 原生通知、大图标只读与尽力而为降级机制 | 实现完成并通过测试 | [`modules/notification.md`](modules/notification.md)（详见 [`spec`](docs/superpowers/specs/2026-10-16-notification-design.md)） | [`modules/notification_progress.md`](modules/notification_progress.md) |
 
 ## 后续里程碑
-1. **里程碑 1（当前）**：Go 宿主进程各模块完整实现与自动化集成测试（覆盖 stdio 交互闭环）。
+1. **里程碑 1（已完成）**：Go 宿主进程各模块完整实现、自动化测试与 Windows 交互验证。
 2. **里程碑 2（后续）**：跨平台矩阵交叉编译验证（Windows/macOS/Linux）。
 3. **里程碑 3（解耦绑定）**：KMP (Kotlin) Gradle 插件与运行时绑定实现。

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -85,13 +86,20 @@ func main() {
 	trayIcon.SetTooltip(cfg.Tooltip)
 	trayIcon.SetMenu(menu)
 	if cfg.Icon != "" {
-		iconBytes, err := os.ReadFile(cfg.Icon)
+		iconPath := cfg.Icon
+		if !filepath.IsAbs(iconPath) {
+			candidate := filepath.Join(filepath.Dir(configPath), iconPath)
+			if _, err := os.Stat(candidate); err == nil {
+				iconPath = candidate
+			}
+		}
+		iconBytes, err := os.ReadFile(iconPath)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "warning: failed to read tray icon %q: %v\n", cfg.Icon, err)
+			fmt.Fprintf(os.Stderr, "warning: failed to read tray icon %q: %v\n", iconPath, err)
 		} else if len(iconBytes) > 0 {
 			trayIcon.SetIcon(iconBytes)
 		} else {
-			fmt.Fprintf(os.Stderr, "warning: tray icon file %q is empty\n", cfg.Icon)
+			fmt.Fprintf(os.Stderr, "warning: tray icon file %q is empty\n", iconPath)
 		}
 	}
 

@@ -37,3 +37,6 @@
 7. **Windows 高分屏 High-DPI 矢量渲染适配**：
    - 现象：在 Windows 11 高分屏笔记本（125%、150%、200% 缩放比例）下，默认 DPI Unaware 会导致 DWM 对上下文菜单执行低清位图拉伸，字体模糊。
    - 决策：在 Windows 进程初始化时声明 `SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)`，由 Windows DWM 直接以 1:1 原生物理像素绘制菜单文字并开启 ClearType，呈现锐利高清字体。
+8. **复选框状态隔离与 URL 调起失败透明化告警**：
+   - 复选框状态前置隔离：在 `MenuEngine.UpdateItem` 处理 `checked != nil` 时，前置核验目标菜单项是否具有可勾选性（是否存在于 `checkedStates` 中）；若对普通动作项或非勾选项传入 `checked`，立即拒绝并返回导出的 `ErrItemNotCheckable`（主程序对应向父进程应答非致命 `INVALID_JSON`），杜绝属性脏写与类型混淆。
+   - 浏览器调起告警：URL 项点击执行 `LaunchBrowser` 失败时，向 `os.Stderr` 捕获并输出格式化 warning 诊断日志，在保持 stdout IPC 纯净的同时提升故障可观测性。

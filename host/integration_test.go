@@ -620,6 +620,182 @@ func TestIntegration_IconSoftDegradation(t *testing.T) {
 			t.Errorf("did not expect icon warning in stderr, got: %s", stderrStr)
 		}
 	})
+
+	t.Run("relative_icon_same_dir_as_config", func(t *testing.T) {
+		subDir := filepath.Join(t.TempDir(), "subfolder")
+		if err := os.MkdirAll(subDir, 0755); err != nil {
+			t.Fatalf("failed to create subfolder: %v", err)
+		}
+
+		iconFile := filepath.Join(subDir, "tray.png")
+		if err := os.WriteFile(iconFile, []byte("subfolder-icon-bytes"), 0644); err != nil {
+			t.Fatalf("failed to create icon file: %v", err)
+		}
+
+		cfgData := `{
+  "icon": "tray.png",
+  "tooltip": "Subdir Icon Test",
+  "menu": [{"id": "item1", "text": "Item 1"}]
+}`
+		cfgFile := filepath.Join(subDir, "config.json")
+		if err := os.WriteFile(cfgFile, []byte(cfgData), 0644); err != nil {
+			t.Fatalf("failed to create config file: %v", err)
+		}
+
+		tp := startTestHost(t, "--config", cfgFile)
+
+		line, err := tp.readLine(t, 5*time.Second)
+		if err != nil {
+			t.Fatalf("failed to read ready message: %v", err)
+		}
+		var ready ipc.ReadyMsg
+		if err := json.Unmarshal([]byte(line), &ready); err != nil || ready.Type != ipc.TypeReady {
+			t.Fatalf("unexpected ready message: %s", line)
+		}
+
+		tp.writeLine(t, `{"type":"shutdown"}`)
+		exitCode := tp.waitExit(t, 5*time.Second)
+		if exitCode != 0 {
+			t.Errorf("expected exit code 0, got %d", exitCode)
+		}
+
+		stderrStr := tp.stderr.String()
+		if strings.Contains(stderrStr, "warning: failed to read tray icon") || strings.Contains(stderrStr, "is empty") {
+			t.Errorf("expected relative icon in config dir to be found without warnings, got stderr: %s", stderrStr)
+		}
+	})
+
+	t.Run("relative_icon_nested_dir_under_config", func(t *testing.T) {
+		subDir := filepath.Join(t.TempDir(), "subfolder")
+		assetsDir := filepath.Join(subDir, "assets")
+		if err := os.MkdirAll(assetsDir, 0755); err != nil {
+			t.Fatalf("failed to create assets dir: %v", err)
+		}
+
+		iconFile := filepath.Join(assetsDir, "tray.png")
+		if err := os.WriteFile(iconFile, []byte("nested-icon-bytes"), 0644); err != nil {
+			t.Fatalf("failed to create nested icon file: %v", err)
+		}
+
+		cfgData := `{
+  "icon": "assets/tray.png",
+  "tooltip": "Nested Subdir Icon Test",
+  "menu": [{"id": "item1", "text": "Item 1"}]
+}`
+		cfgFile := filepath.Join(subDir, "config.json")
+		if err := os.WriteFile(cfgFile, []byte(cfgData), 0644); err != nil {
+			t.Fatalf("failed to create config file: %v", err)
+		}
+
+		tp := startTestHost(t, "--config", cfgFile)
+
+		line, err := tp.readLine(t, 5*time.Second)
+		if err != nil {
+			t.Fatalf("failed to read ready message: %v", err)
+		}
+		var ready ipc.ReadyMsg
+		if err := json.Unmarshal([]byte(line), &ready); err != nil || ready.Type != ipc.TypeReady {
+			t.Fatalf("unexpected ready message: %s", line)
+		}
+
+		tp.writeLine(t, `{"type":"shutdown"}`)
+		exitCode := tp.waitExit(t, 5*time.Second)
+		if exitCode != 0 {
+			t.Errorf("expected exit code 0, got %d", exitCode)
+		}
+
+		stderrStr := tp.stderr.String()
+		if strings.Contains(stderrStr, "warning: failed to read tray icon") || strings.Contains(stderrStr, "is empty") {
+			t.Errorf("expected nested relative icon in config dir to be found without warnings, got stderr: %s", stderrStr)
+		}
+	})
+
+	t.Run("relative_icon_empty_file_in_config_dir", func(t *testing.T) {
+		subDir := filepath.Join(t.TempDir(), "subfolder")
+		if err := os.MkdirAll(subDir, 0755); err != nil {
+			t.Fatalf("failed to create subfolder: %v", err)
+		}
+
+		emptyIcon := filepath.Join(subDir, "empty.png")
+		if err := os.WriteFile(emptyIcon, []byte{}, 0644); err != nil {
+			t.Fatalf("failed to create empty icon file: %v", err)
+		}
+
+		cfgData := `{
+  "icon": "empty.png",
+  "tooltip": "Empty Relative Icon Test",
+  "menu": [{"id": "item1", "text": "Item 1"}]
+}`
+		cfgFile := filepath.Join(subDir, "config.json")
+		if err := os.WriteFile(cfgFile, []byte(cfgData), 0644); err != nil {
+			t.Fatalf("failed to create config file: %v", err)
+		}
+
+		tp := startTestHost(t, "--config", cfgFile)
+
+		line, err := tp.readLine(t, 5*time.Second)
+		if err != nil {
+			t.Fatalf("failed to read ready message: %v", err)
+		}
+		var ready ipc.ReadyMsg
+		if err := json.Unmarshal([]byte(line), &ready); err != nil || ready.Type != ipc.TypeReady {
+			t.Fatalf("unexpected ready message: %s", line)
+		}
+
+		tp.writeLine(t, `{"type":"shutdown"}`)
+		exitCode := tp.waitExit(t, 5*time.Second)
+		if exitCode != 0 {
+			t.Errorf("expected exit code 0, got %d", exitCode)
+		}
+
+		stderrStr := tp.stderr.String()
+		if !strings.Contains(stderrStr, "warning: tray icon file") || !strings.Contains(stderrStr, "is empty") {
+			t.Errorf("expected empty icon warning in stderr, got: %s", stderrStr)
+		}
+		// 校验警告中包含经由配置文件目录寻址得到的最终解析绝对路径
+		if !strings.Contains(stderrStr, emptyIcon) {
+			t.Errorf("expected resolved path %q in warning, got: %s", emptyIcon, stderrStr)
+		}
+	})
+
+	t.Run("relative_icon_nonexistent_both_config_dir_and_cwd", func(t *testing.T) {
+		subDir := filepath.Join(t.TempDir(), "subfolder")
+		if err := os.MkdirAll(subDir, 0755); err != nil {
+			t.Fatalf("failed to create subfolder: %v", err)
+		}
+
+		cfgData := `{
+  "icon": "completely_missing_icon_12345.png",
+  "tooltip": "Missing Relative Icon Test",
+  "menu": [{"id": "item1", "text": "Item 1"}]
+}`
+		cfgFile := filepath.Join(subDir, "config.json")
+		if err := os.WriteFile(cfgFile, []byte(cfgData), 0644); err != nil {
+			t.Fatalf("failed to create config file: %v", err)
+		}
+
+		tp := startTestHost(t, "--config", cfgFile)
+
+		line, err := tp.readLine(t, 5*time.Second)
+		if err != nil {
+			t.Fatalf("failed to read ready message: %v", err)
+		}
+		var ready ipc.ReadyMsg
+		if err := json.Unmarshal([]byte(line), &ready); err != nil || ready.Type != ipc.TypeReady {
+			t.Fatalf("unexpected ready message: %s", line)
+		}
+
+		tp.writeLine(t, `{"type":"shutdown"}`)
+		exitCode := tp.waitExit(t, 5*time.Second)
+		if exitCode != 0 {
+			t.Errorf("expected exit code 0, got %d", exitCode)
+		}
+
+		stderrStr := tp.stderr.String()
+		if !strings.Contains(stderrStr, "warning: failed to read tray icon") {
+			t.Errorf("expected failed to read icon warning in stderr, got: %s", stderrStr)
+		}
+	})
 }
 
 func TestIntegration_PendingNotifyDrainOnShutdown(t *testing.T) {

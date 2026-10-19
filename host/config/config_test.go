@@ -1,7 +1,9 @@
 package config_test
 
 import (
+	"bytes"
 	"errors"
+	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,8 +19,12 @@ func TestLoadConfig_ValidFile(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadConfig(%q) failed: %v", repoRelPath, err)
 		}
-		if cfg.Icon == "" {
-			t.Errorf("expected non-empty Icon, got empty")
+		if cfg.Icon != "icon.png" {
+			t.Errorf("expected Icon 'icon.png', got %q", cfg.Icon)
+		}
+		iconPath := filepath.Join("..", "..", "resources", "common", cfg.Icon)
+		if info, err := os.Stat(iconPath); err != nil || info.Size() == 0 {
+			t.Errorf("expected icon file %q to exist and be non-empty, err: %v", iconPath, err)
 		}
 		if cfg.Tooltip == "" {
 			t.Errorf("expected non-empty Tooltip, got empty")
@@ -451,6 +457,243 @@ func TestValidateConfig_SemanticConstraints(t *testing.T) {
 			},
 			targetErr: nil,
 		},
+		// 1. Text blankness validation
+		{
+			name: "item with empty text",
+			item: config.MenuItem{
+				ID:   "act-empty-text",
+				Text: config.StringPtr(""),
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "item with whitespace text",
+			item: config.MenuItem{
+				ID:   "act-ws-text",
+				Text: config.StringPtr("   \t\r\n"),
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "submenu container with empty text",
+			item: config.MenuItem{
+				Text: config.StringPtr(""),
+				Submenu: []config.MenuItem{
+					{ID: "child-1", Text: config.StringPtr("Child")},
+				},
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "submenu container with whitespace text",
+			item: config.MenuItem{
+				Text: config.StringPtr("   "),
+				Submenu: []config.MenuItem{
+					{ID: "child-1", Text: config.StringPtr("Child")},
+				},
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "url item with empty text",
+			item: config.MenuItem{
+				Text: config.StringPtr(""),
+				URL:  "https://example.com",
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "url item with whitespace text",
+			item: config.MenuItem{
+				Text: config.StringPtr("  \t"),
+				URL:  "https://example.com",
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "submenu with child having blank text",
+			item: config.MenuItem{
+				Text: config.StringPtr("Parent"),
+				Submenu: []config.MenuItem{
+					{ID: "child-blank", Text: config.StringPtr("  ")},
+				},
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		// 2. ID blankness and leading/trailing whitespace validation
+		{
+			name: "action item with whitespace id",
+			item: config.MenuItem{
+				ID:   "   ",
+				Text: config.StringPtr("Action"),
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "action item with leading space in id",
+			item: config.MenuItem{
+				ID:   " action-1",
+				Text: config.StringPtr("Action"),
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "action item with trailing space in id",
+			item: config.MenuItem{
+				ID:   "action-1 ",
+				Text: config.StringPtr("Action"),
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "action item with leading and trailing space in id",
+			item: config.MenuItem{
+				ID:   " action-1 ",
+				Text: config.StringPtr("Action"),
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "action item with newline in id",
+			item: config.MenuItem{
+				ID:   "action-1\n",
+				Text: config.StringPtr("Action"),
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "action item with tab in id",
+			item: config.MenuItem{
+				ID:   "\taction-1",
+				Text: config.StringPtr("Action"),
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "valid action item with internal space in id",
+			item: config.MenuItem{
+				ID:   "action item 1",
+				Text: config.StringPtr("Action"),
+			},
+			targetErr: nil,
+		},
+		{
+			name: "submenu with child having whitespace id",
+			item: config.MenuItem{
+				Text: config.StringPtr("Parent"),
+				Submenu: []config.MenuItem{
+					{ID: "  bad-id  ", Text: config.StringPtr("Child")},
+				},
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		// 3. URL validation (must be absolute http or https with host)
+		{
+			name: "url item with ftp scheme",
+			item: config.MenuItem{
+				Text: config.StringPtr("FTP Link"),
+				URL:  "ftp://example.com/file.zip",
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "url item with javascript pseudo-protocol",
+			item: config.MenuItem{
+				Text: config.StringPtr("JS Link"),
+				URL:  "javascript:alert(1)",
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "url item with file scheme",
+			item: config.MenuItem{
+				Text: config.StringPtr("File Link"),
+				URL:  "file:///path/to/file",
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "url item without scheme",
+			item: config.MenuItem{
+				Text: config.StringPtr("No Scheme"),
+				URL:  "example.com",
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "url item with relative path",
+			item: config.MenuItem{
+				Text: config.StringPtr("Relative Path"),
+				URL:  "/some/path",
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "url item with empty host http",
+			item: config.MenuItem{
+				Text: config.StringPtr("No Host HTTP"),
+				URL:  "http://",
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "url item with empty host https",
+			item: config.MenuItem{
+				Text: config.StringPtr("No Host HTTPS"),
+				URL:  "https://",
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "url item with path only and no host",
+			item: config.MenuItem{
+				Text: config.StringPtr("Path Only No Host"),
+				URL:  "http:///path",
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "url item with malformed url",
+			item: config.MenuItem{
+				Text: config.StringPtr("Malformed URL"),
+				URL:  "http://[::1:8080/",
+			},
+			targetErr: config.ErrInvalidItem,
+		},
+		{
+			name: "valid http url with ip and port",
+			item: config.MenuItem{
+				Text: config.StringPtr("Local Service"),
+				URL:  "http://127.0.0.1:8080",
+			},
+			targetErr: nil,
+		},
+		{
+			name: "valid http url with localhost",
+			item: config.MenuItem{
+				Text: config.StringPtr("Localhost"),
+				URL:  "http://localhost:3000",
+			},
+			targetErr: nil,
+		},
+		{
+			name: "valid https url with query and fragment",
+			item: config.MenuItem{
+				Text: config.StringPtr("Docs"),
+				URL:  "https://example.com:8443/docs?ref=tray#overview",
+			},
+			targetErr: nil,
+		},
+		{
+			name: "submenu with child having invalid url",
+			item: config.MenuItem{
+				Text: config.StringPtr("Parent"),
+				Submenu: []config.MenuItem{
+					{Text: config.StringPtr("Bad Link"), URL: "ftp://files.example.com"},
+				},
+			},
+			targetErr: config.ErrInvalidItem,
+		},
 	}
 
 	for _, tc := range tests {
@@ -563,3 +806,44 @@ func TestMenuItem_Helpers(t *testing.T) {
 		t.Errorf("BoolPtr(false) failed, got %v", bFalse)
 	}
 }
+
+func TestCommonResources_ConfigAndIconValidation(t *testing.T) {
+	commonDir := filepath.Join("..", "..", "resources", "common")
+	configPath := filepath.Join(commonDir, "config.json")
+
+	if _, err := os.Stat(configPath); err != nil {
+		t.Skipf("skipping common resources test: %s not found", configPath)
+	}
+
+	cfg, err := config.LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig(%q) failed: %v", configPath, err)
+	}
+
+	if cfg.Icon != "icon.png" {
+		t.Errorf("expected common config.json icon to be %q, got %q", "icon.png", cfg.Icon)
+	}
+
+	iconPath := filepath.Join(commonDir, cfg.Icon)
+	iconData, err := os.ReadFile(iconPath)
+	if err != nil {
+		t.Fatalf("failed to read icon file %q: %v", iconPath, err)
+	}
+
+	imgConfig, err := png.DecodeConfig(bytes.NewReader(iconData))
+	if err != nil {
+		t.Fatalf("failed to decode png config from %q: %v", iconPath, err)
+	}
+	if imgConfig.Width != 32 || imgConfig.Height != 32 {
+		t.Errorf("expected icon dimensions 32x32, got %dx%d", imgConfig.Width, imgConfig.Height)
+	}
+
+	img, err := png.Decode(bytes.NewReader(iconData))
+	if err != nil {
+		t.Fatalf("failed to decode png image from %q: %v", iconPath, err)
+	}
+	if img.Bounds().Dx() != 32 || img.Bounds().Dy() != 32 {
+		t.Errorf("expected decoded image bounds 32x32, got %v", img.Bounds())
+	}
+}
+

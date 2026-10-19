@@ -156,6 +156,10 @@ func (r *Reader) processLine(data []byte) {
 			r.dispatchError(ErrCodeInvalidJSON, "notify requires non-empty title and body", false)
 			return
 		}
+		if msg.Timeout != nil && *msg.Timeout < 0 {
+			r.dispatchError(ErrCodeInvalidJSON, "notify timeout cannot be negative", false)
+			return
+		}
 		if r.onNotify != nil {
 			r.onNotify(msg)
 		}

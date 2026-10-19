@@ -1,6 +1,6 @@
 {
   "$schema": "./config.schema.json",
-  "icon": "icons/icon.png",
+  "icon": "icon.png",
   "tooltip": "Simple Tray Host",
   "menu": [
     {

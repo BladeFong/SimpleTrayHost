@@ -1,8 +1,12 @@
 package tray
 
 import (
+	"bytes"
 	"errors"
+	"io"
+	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"unsafe"
@@ -10,6 +14,7 @@ import (
 	"github.com/gogpu/systray"
 	"simple-tray-host/config"
 )
+
 
 // triggerClick invokes the internal OnClick callback of a *systray.MenuItem.
 func triggerClick(t *testing.T, item *systray.MenuItem) {
@@ -264,6 +269,85 @@ func TestMenuEngine_Build_URLItem(t *testing.T) {
 	runnerMu.Unlock()
 	if gotURL != "" {
 		t.Errorf("expected no URL launch on disabled item, got %q", gotURL)
+	}
+}
+
+// TestMenuEngine_Build_URLItem_LaunchFailureWarning verifies that when LaunchBrowser fails,
+// a warning message is formatted and written to os.Stderr.
+func TestMenuEngine_Build_URLItem_LaunchFailureWarning(t *testing.T) {
+	restore := SetCommandRunner(func(name string, args ...string) error {
+		return errors.New("simulated browser launch failure")
+	})
+	defer restore()
+
+	cfg := &config.Config{
+		Icon:    "test.png",
+		Tooltip: "Test",
+		Menu: []config.MenuItem{
+			{
+				Text: config.StringPtr("Failing Link"),
+				URL:  "https://example.com/fail",
+			},
+			{
+				Text:     config.StringPtr("Disabled Link"),
+				URL:      "https://example.com/disabled-fail",
+				Disabled: true,
+			},
+		},
+	}
+
+	engine := NewMenuEngine(cfg, nil)
+	menu, err := engine.Build()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// 1. Capture os.Stderr during click on failing link
+	origStderr := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("failed to create pipe: %v", err)
+	}
+	os.Stderr = w
+
+	urlItem := getMenuItemAt(t, menu, 0)
+	triggerClick(t, urlItem)
+
+	_ = w.Close()
+	os.Stderr = origStderr
+
+	var buf bytes.Buffer
+	_, _ = io.Copy(&buf, r)
+	_ = r.Close()
+
+	output := buf.String()
+	expectedSub := `warning: failed to launch browser for "https://example.com/fail":`
+	if !strings.Contains(output, expectedSub) {
+		t.Errorf("expected stderr to contain %q, got %q", expectedSub, output)
+	}
+	if !strings.Contains(output, "simulated browser launch failure") {
+		t.Errorf("expected stderr to contain error reason, got %q", output)
+	}
+
+	// 2. Disabled link should not write to os.Stderr
+	r2, w2, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("failed to create pipe: %v", err)
+	}
+	os.Stderr = w2
+
+	disabledItem := getMenuItemAt(t, menu, 1)
+	triggerClick(t, disabledItem)
+
+	_ = w2.Close()
+	os.Stderr = origStderr
+
+	var buf2 bytes.Buffer
+	_, _ = io.Copy(&buf2, r2)
+	_ = r2.Close()
+
+	if buf2.Len() != 0 {
+		t.Errorf("expected no stderr output for disabled item, got %q", buf2.String())
 	}
 }
 
@@ -812,6 +896,117 @@ func TestMenuEngine_UpdateItem_NotFoundAndNilEngine(t *testing.T) {
 	_, _ = engine.Build()
 	if err := engine.UpdateItem("non_existent", &txt, nil, nil); !errors.Is(err, ErrItemNotFound) {
 		t.Errorf("expected ErrItemNotFound on unknown id, got %v", err)
+	}
+}
+
+// TestMenuEngine_SentinelErrors verifies the existence and error messages of sentinel errors.
+func TestMenuEngine_SentinelErrors(t *testing.T) {
+	if ErrItemNotFound == nil || ErrItemNotFound.Error() != "item not found" {
+		t.Errorf("unexpected ErrItemNotFound: %v", ErrItemNotFound)
+	}
+	if ErrItemNotCheckable == nil || ErrItemNotCheckable.Error() != "item is not checkable" {
+		t.Errorf("unexpected ErrItemNotCheckable: %v", ErrItemNotCheckable)
+	}
+}
+
+// TestMenuEngine_UpdateItem_NotCheckable verifies that attempting to update checked state
+// on non-checkable items returns ErrItemNotCheckable, and preserves existing item properties atomically.
+func TestMenuEngine_UpdateItem_NotCheckable(t *testing.T) {
+	cfg := &config.Config{
+		Icon:    "test.png",
+		Tooltip: "Test",
+		Menu: []config.MenuItem{
+			{
+				ID:   "plain_action",
+				Text: config.StringPtr("Plain Action"),
+			},
+			{
+				ID:      "checkable_item",
+				Text:    config.StringPtr("Checkable Item"),
+				Checked: config.BoolPtr(false),
+			},
+			{
+				Text: config.StringPtr("Submenu"),
+				Submenu: []config.MenuItem{
+					{
+						ID:   "sub_action",
+						Text: config.StringPtr("Submenu Action"),
+					},
+					{
+						ID:      "sub_checkbox",
+						Text:    config.StringPtr("Submenu Checkbox"),
+						Checked: config.BoolPtr(true),
+					},
+				},
+			},
+		},
+	}
+
+	engine := NewMenuEngine(cfg, nil)
+	_, err := engine.Build()
+	if err != nil {
+		t.Fatalf("build failed: %v", err)
+	}
+
+	// 1. Updating checked on top-level plain action item must return ErrItemNotCheckable
+	targetChecked := true
+	err = engine.UpdateItem("plain_action", nil, &targetChecked, nil)
+	if !errors.Is(err, ErrItemNotCheckable) {
+		t.Fatalf("expected ErrItemNotCheckable, got %v", err)
+	}
+
+	// Verify atomicity: checked state query should return false, false
+	if chk, ok := engine.GetChecked("plain_action"); ok || chk {
+		t.Errorf("GetChecked on plain_action returned (%v, %v), want (false, false)", chk, ok)
+	}
+
+	// 2. Updating text + checked on plain action item: should fail before mutating label
+	newText := "Mutated Text"
+	err = engine.UpdateItem("plain_action", &newText, &targetChecked, nil)
+	if !errors.Is(err, ErrItemNotCheckable) {
+		t.Fatalf("expected ErrItemNotCheckable, got %v", err)
+	}
+	plainItem, ok := engine.GetItem("plain_action")
+	if !ok || plainItem == nil {
+		t.Fatal("plain_action not found")
+	}
+	if getLabel(t, plainItem) != "Plain Action" {
+		t.Errorf("label mutated despite error: %q, want 'Plain Action'", getLabel(t, plainItem))
+	}
+
+	// 3. Updating only text or disabled on plain action item must succeed
+	validText := "Updated Action Label"
+	dis := true
+	if err := engine.UpdateItem("plain_action", &validText, nil, &dis); err != nil {
+		t.Fatalf("valid UpdateItem without checked failed: %v", err)
+	}
+	if getLabel(t, plainItem) != validText {
+		t.Errorf("label = %q, want %q", getLabel(t, plainItem), validText)
+	}
+	if !plainItem.IsDisabled() {
+		t.Error("expected plainItem to be disabled")
+	}
+
+	// 4. Updating checked on nested submenu plain action item must return ErrItemNotCheckable
+	err = engine.UpdateItem("sub_action", nil, &targetChecked, nil)
+	if !errors.Is(err, ErrItemNotCheckable) {
+		t.Fatalf("expected ErrItemNotCheckable for sub_action, got %v", err)
+	}
+
+	// 5. Updating checked on checkable items (top-level and submenu) must succeed
+	if err := engine.UpdateItem("checkable_item", nil, &targetChecked, nil); err != nil {
+		t.Fatalf("UpdateItem checked on checkable_item failed: %v", err)
+	}
+	if chk, ok := engine.GetChecked("checkable_item"); !ok || !chk {
+		t.Errorf("GetChecked checkable_item = (%v, %v), want (true, true)", chk, ok)
+	}
+
+	subChecked := false
+	if err := engine.UpdateItem("sub_checkbox", nil, &subChecked, nil); err != nil {
+		t.Fatalf("UpdateItem checked on sub_checkbox failed: %v", err)
+	}
+	if chk, ok := engine.GetChecked("sub_checkbox"); !ok || chk {
+		t.Errorf("GetChecked sub_checkbox = (%v, %v), want (false, true)", chk, ok)
 	}
 }
 

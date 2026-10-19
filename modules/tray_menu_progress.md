@@ -1,5 +1,11 @@
 # 托盘与菜单模块进度日志 (Tray Menu Progress Log)
 
+### 2026-10-19 — 基于审查加固复选框状态隔离与浏览器调起失败告警
+
+- 复选框状态隔离：导出 `ErrItemNotCheckable` 哨兵错误，在 `UpdateItem` 中当 `checked != nil` 时前置核验项的可勾选性，严禁向普通动作项非法注入勾选状态，保证属性定向更新的原子性与类型安全。
+- 浏览器调起错误透明化：在 URL 项点击处理中捕获 `LaunchBrowser` 错误，非 nil 时向 `os.Stderr` 输出带 URL 与错误根因的 warning 诊断日志。
+- 自动化测试与审查闭环：补充导出的哨兵错误断言、非勾选项更新 checked 拒绝及 URL 调起失败告警捕获测试，竞态检测（`-race`）全部通过，审查确认通过。
+
 ### 2026-10-19 — 基于审查重构 Windows 原生浏览器调起并消除参数截断
 
 - 原生 Win32 浏览器调起重构：在 `host/tray/browser_windows.go` 中彻底废除 `cmd /c start ""` 命令行拼接，改为纯 Go Win32 `ShellExecuteW` 系统调用，消除 URL 中 `&` 参数截断风险与控制台黑框弹出，严格满足零 CGO。

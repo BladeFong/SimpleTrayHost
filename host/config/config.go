@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 )
@@ -139,6 +140,13 @@ func validateMenuItem(item *MenuItem, seenIDs map[string]bool) error {
 	}
 
 	// 2. Non-separator item validation
+	if strings.TrimSpace(*item.Text) == "" {
+		return fmt.Errorf("%w: menu item text cannot be blank", ErrInvalidItem)
+	}
+	if item.ID != "" && (item.ID != strings.TrimSpace(item.ID) || strings.TrimSpace(item.ID) == "") {
+		return fmt.Errorf("%w: menu item id %q cannot be blank or contain leading/trailing whitespace", ErrInvalidItem, item.ID)
+	}
+
 	// Submenu item cannot have URL, ID, or Checked
 	if len(item.Submenu) > 0 {
 		if item.URL != "" {
@@ -152,8 +160,12 @@ func validateMenuItem(item *MenuItem, seenIDs map[string]bool) error {
 		}
 	}
 
-	// URL item cannot have ID or Checked
+	// URL item cannot have ID or Checked, and URL must be a valid http or https URL with host
 	if item.URL != "" {
+		u, err := url.Parse(item.URL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("%w: item %q has invalid url %q (must be absolute http or https url with host)", ErrInvalidItem, *item.Text, item.URL)
+		}
 		if item.ID != "" {
 			return fmt.Errorf("%w: url item %q cannot have id", ErrInvalidItem, *item.Text)
 		}

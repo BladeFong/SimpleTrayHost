@@ -1,5 +1,13 @@
 # 项目总体进度日志 (Progress Log)
 
+### 2026-10-19 — 基于审查加固相对路径图标寻址、属性更新类型隔离与协议参数边界
+
+- 相对路径图标基于配置文件目录寻址（`host/main.go`）：当 `cfg.Icon` 为相对路径时，优先探测相对于配置文件所在目录（`filepath.Join(filepath.Dir(configPath), cfg.Icon)`）；若存在则使用该路径，若不存在回退为相对当前工作目录解析，严格对齐 `config.schema.json` 契约。
+- 菜单项属性定向更新类型隔离与 URL 告警（`host/tray/`）：导出哨兵错误 `ErrItemNotCheckable`，在 `MenuEngine.UpdateItem` 中当 `checked != nil` 时前置核验项的可勾选性并拦截非法注入；URL 点击触发 `LaunchBrowser` 失败时向 `os.Stderr` 规范输出警告日志。
+- 配置语义静态校验增强与通用图标（`host/config/`, `resources/common/`）：增加菜单项文本空白过滤、ID 无首尾空白校验与 URL Scheme/Host 合法性前置校验；生成标准 32x32 RGBA PNG 示例图标并对齐配置模板。
+- 通知超时负数防御校验（`host/ipc/`）：在 `TypeNotify` 消息解析中增加负数超时拦截，遇到非法负数即刻向父进程发送非致命 `INVALID_JSON` 错误并拦截派发，消除跨平台底层无符号整数转换溢出。
+- 质量保证与审查闭环：全模块单元测试与集成测试全绿（包含 20 个集成测试分支与 87 个跨模块测试），全平台交叉编译验证无误，审查确认通过。
+
 ### 2026-10-19 — 基于审查加固全模块并发安全、协议时序与平台兼容性并达成双 Approve
 
 - 托盘事件循环与清理时序闭环（`host/main.go`, `host/demo.go`）：纠正 `ExitGuard` 依赖逆序清理（`dispatcher.Close()` $\rightarrow$ `trayIcon.Remove()` $\rightarrow$ `writer.Close()`），确保挂起通知排空；`trayIcon.Run()` 异常时向父进程回发 `TRAY_INIT_FAILED` 致命错误帧。

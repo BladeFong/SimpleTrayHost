@@ -2,6 +2,8 @@ package tray
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"sync"
 
 	"github.com/gogpu/systray"
@@ -10,6 +12,9 @@ import (
 
 // ErrItemNotFound 当通过未知的 ID 查找或更新菜单项时返回。
 var ErrItemNotFound = errors.New("item not found")
+
+// ErrItemNotCheckable 当尝试更新不可勾选菜单项的勾选状态时返回。
+var ErrItemNotCheckable = errors.New("item is not checkable")
 
 // MenuEngine 负责基于配置构建原生系统托盘菜单树，并维护菜单项句柄索引以支持定向更新。
 type MenuEngine struct {
@@ -69,7 +74,9 @@ func (e *MenuEngine) buildMenuTree(menu *systray.Menu, items []config.MenuItem) 
 				if nativeItem.IsDisabled() {
 					return
 				}
-				_ = LaunchBrowser(url)
+				if err := LaunchBrowser(url); err != nil {
+					fmt.Fprintf(os.Stderr, "warning: failed to launch browser for %q: %v\n", url, err)
+				}
 			})
 			if item.Disabled {
 				nativeItem.SetDisabled(true)
@@ -166,6 +173,12 @@ func (e *MenuEngine) UpdateItem(id string, text *string, checked *bool, disabled
 	nativeItem, ok := e.items[id]
 	if !ok {
 		return ErrItemNotFound
+	}
+
+	if checked != nil {
+		if _, isCheckable := e.checkedStates[id]; !isCheckable {
+			return ErrItemNotCheckable
+		}
 	}
 
 	if text != nil {

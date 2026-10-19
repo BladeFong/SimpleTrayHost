@@ -347,6 +347,144 @@ func TestReader_Notify_RequiredFieldsValidation(t *testing.T) {
 	})
 }
 
+func TestReader_Notify_TimeoutValidation(t *testing.T) {
+	tests := []struct {
+		name        string
+		line        string
+		expectError bool
+		errSnippet  string
+		expectMsg   bool
+		expectedTO  *int
+	}{
+		{
+			name:        "negative timeout -1",
+			line:        `{"type":"notify","id":"n-neg1","title":"Title","body":"Body","timeout":-1}` + "\n",
+			expectError: true,
+			errSnippet:  "notify timeout cannot be negative",
+			expectMsg:   false,
+		},
+		{
+			name:        "negative timeout -5000",
+			line:        `{"type":"notify","id":"n-neg5000","title":"Title","body":"Body","timeout":-5000}` + "\n",
+			expectError: true,
+			errSnippet:  "notify timeout cannot be negative",
+			expectMsg:   false,
+		},
+		{
+			name:        "zero timeout allowed",
+			line:        `{"type":"notify","id":"n-zero","title":"Title","body":"Body","timeout":0}` + "\n",
+			expectError: false,
+			expectMsg:   true,
+			expectedTO:  ipc.IntPtr(0),
+		},
+		{
+			name:        "positive timeout allowed",
+			line:        `{"type":"notify","id":"n-pos","title":"Title","body":"Body","timeout":3000}` + "\n",
+			expectError: false,
+			expectMsg:   true,
+			expectedTO:  ipc.IntPtr(3000),
+		},
+		{
+			name:        "omitted timeout allowed",
+			line:        `{"type":"notify","id":"n-omit","title":"Title","body":"Body"}` + "\n",
+			expectError: false,
+			expectMsg:   true,
+			expectedTO:  nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var receivedMsg *ipc.NotifyMsg
+			var errorsReceived []ipc.ErrorMsg
+
+			r := ipc.NewReader(
+				strings.NewReader(tc.line),
+				nil,
+				func(msg ipc.NotifyMsg) { receivedMsg = &msg },
+				nil,
+				func(err ipc.ErrorMsg) { errorsReceived = append(errorsReceived, err) },
+			)
+
+			if err := r.Listen(); err != nil {
+				t.Fatalf("Listen returned error: %v", err)
+			}
+
+			if tc.expectError {
+				if receivedMsg != nil {
+					t.Errorf("onNotify should not be called for negative timeout")
+				}
+				if len(errorsReceived) != 1 {
+					t.Fatalf("expected 1 error, got %d: %+v", len(errorsReceived), errorsReceived)
+				}
+				if errorsReceived[0].Code != ipc.ErrCodeInvalidJSON {
+					t.Errorf("expected ErrCodeInvalidJSON, got %s", errorsReceived[0].Code)
+				}
+				if !strings.Contains(errorsReceived[0].Message, tc.errSnippet) {
+					t.Errorf("expected error containing %q, got %q", tc.errSnippet, errorsReceived[0].Message)
+				}
+				if errorsReceived[0].Fatal {
+					t.Errorf("expected non-fatal error")
+				}
+			} else {
+				if len(errorsReceived) != 0 {
+					t.Errorf("expected 0 errors, got %+v", errorsReceived)
+				}
+				if receivedMsg == nil {
+					t.Fatalf("expected onNotify to be called, got nil")
+				}
+				if tc.expectedTO == nil {
+					if receivedMsg.Timeout != nil {
+						t.Errorf("expected nil Timeout, got %v", *receivedMsg.Timeout)
+					}
+				} else {
+					if receivedMsg.Timeout == nil || *receivedMsg.Timeout != *tc.expectedTO {
+						t.Errorf("expected Timeout %v, got %v", *tc.expectedTO, receivedMsg.Timeout)
+					}
+				}
+			}
+		})
+	}
+
+	t.Run("recovery and self-healing after negative timeout", func(t *testing.T) {
+		input := `{"type":"notify","id":"bad-to","title":"Title","body":"Body","timeout":-10}` + "\n" +
+			`{"type":"notify","id":"good-to","title":"Title","body":"Body","timeout":5000}` + "\n" +
+			`{"type":"shutdown"}` + "\n"
+
+		var receivedNotifies []ipc.NotifyMsg
+		var shutdownCalled bool
+		var errorsReceived []ipc.ErrorMsg
+
+		r := ipc.NewReader(
+			strings.NewReader(input),
+			nil,
+			func(msg ipc.NotifyMsg) { receivedNotifies = append(receivedNotifies, msg) },
+			func() { shutdownCalled = true },
+			func(err ipc.ErrorMsg) { errorsReceived = append(errorsReceived, err) },
+		)
+
+		if err := r.Listen(); err != nil {
+			t.Fatalf("Listen failed: %v", err)
+		}
+
+		if len(errorsReceived) != 1 {
+			t.Fatalf("expected 1 error, got %d: %+v", len(errorsReceived), errorsReceived)
+		}
+		if errorsReceived[0].Code != ipc.ErrCodeInvalidJSON {
+			t.Errorf("expected ErrCodeInvalidJSON, got %s", errorsReceived[0].Code)
+		}
+		if len(receivedNotifies) != 1 {
+			t.Fatalf("expected 1 valid notify delivered, got %d", len(receivedNotifies))
+		}
+		if receivedNotifies[0].ID != "good-to" || receivedNotifies[0].Timeout == nil || *receivedNotifies[0].Timeout != 5000 {
+			t.Errorf("unexpected notify delivered: %+v", receivedNotifies[0])
+		}
+		if !shutdownCalled {
+			t.Errorf("expected shutdown to be called")
+		}
+	})
+}
+
 func TestReader_InvalidUpdatePayload(t *testing.T) {
 	tests := []struct {
 		name string

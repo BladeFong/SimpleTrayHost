@@ -592,3 +592,110 @@ func TestDispatcher_HighConcurrency(t *testing.T) {
 		t.Fatalf("expected %d ack lines, got %d", totalMsgs, len(lines))
 	}
 }
+
+// TestTrayHandler_RegisterAndGet 验证系统托盘通知处理函数的注册与并发读取。
+func TestTrayHandler_RegisterAndGet(t *testing.T) {
+	t.Cleanup(func() {
+		notify.RegisterTrayHandler(nil)
+	})
+
+	notify.RegisterTrayHandler(nil)
+	if h := notify.GetTrayHandler(); h != nil {
+		t.Fatalf("expected nil handler initially, got %v", h)
+	}
+
+	called := false
+	handler := func(msg ipc.NotifyMsg) error {
+		called = true
+		return nil
+	}
+	notify.RegisterTrayHandler(handler)
+
+	h := notify.GetTrayHandler()
+	if h == nil {
+		t.Fatal("expected non-nil handler after registration")
+	}
+	_ = h(ipc.NotifyMsg{})
+	if !called {
+		t.Error("expected handler to be invoked")
+	}
+
+	// 并发读写测试
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_ = notify.GetTrayHandler()
+		}()
+		go func(idx int) {
+			defer wg.Done()
+			notify.RegisterTrayHandler(func(msg ipc.NotifyMsg) error {
+				return nil
+			})
+		}(i)
+	}
+	wg.Wait()
+}
+
+// mockCloserNotifier 实现 Notifier 及 io.Closer 接口。
+type mockCloserNotifier struct {
+	mockNotifier
+	mu     sync.Mutex
+	closed bool
+}
+
+func (m *mockCloserNotifier) Close() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.closed = true
+	return nil
+}
+
+func (m *mockCloserNotifier) IsClosed() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.closed
+}
+
+// mockSimpleCloserNotifier 实现 Notifier 及无返回值的 Close() 接口。
+type mockSimpleCloserNotifier struct {
+	mockNotifier
+	mu     sync.Mutex
+	closed bool
+}
+
+func (m *mockSimpleCloserNotifier) Close() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.closed = true
+}
+
+func (m *mockSimpleCloserNotifier) IsClosed() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.closed
+}
+
+// TestDispatcher_CloseCascade_IOCloser 验证 Dispatcher.Close 级联调用 io.Closer。
+func TestDispatcher_CloseCascade_IOCloser(t *testing.T) {
+	closer := &mockCloserNotifier{}
+	disp := notify.NewDispatcher(closer, nil, nil)
+	disp.Close()
+
+	if !closer.IsClosed() {
+		t.Error("expected notifier io.Closer.Close() to be called on Dispatcher.Close()")
+	}
+}
+
+// TestDispatcher_CloseCascade_SimpleCloser 验证 Dispatcher.Close 级联调用普通 Close() 方法。
+func TestDispatcher_CloseCascade_SimpleCloser(t *testing.T) {
+	closer := &mockSimpleCloserNotifier{}
+	disp := notify.NewDispatcher(closer, nil, nil)
+	disp.Close()
+
+	if !closer.IsClosed() {
+		t.Error("expected notifier Close() to be called on Dispatcher.Close()")
+	}
+}
+

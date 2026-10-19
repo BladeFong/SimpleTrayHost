@@ -621,3 +621,132 @@ func TestIntegration_IconSoftDegradation(t *testing.T) {
 		}
 	})
 }
+
+func TestIntegration_PendingNotifyDrainOnShutdown(t *testing.T) {
+	cfgFile := createTempConfigFile(t, validConfigJSON)
+	tp := startTestHost(t, "--config", cfgFile)
+
+	// 等待 ready 握手
+	line, err := tp.readLine(t, 5*time.Second)
+	if err != nil {
+		t.Fatalf("failed to read ready message: %v", err)
+	}
+	var ready ipc.ReadyMsg
+	if err := json.Unmarshal([]byte(line), &ready); err != nil || ready.Type != ipc.TypeReady {
+		t.Fatalf("unexpected ready message: %s", line)
+	}
+
+	// 快速连续注入多个 notify 消息，随后紧接发送 shutdown 指令
+	// 验证 ExitGuard 清理顺序中 dispatcher.Close() 先于 writer.Close() 执行，
+	// 确保所有挂起的通知任务被先行排空并收到对应 ACK，避免消息丢失或向已关闭 writer 发送。
+	const count = 5
+	expectedIDs := make(map[string]bool)
+	for i := 0; i < count; i++ {
+		id := fmt.Sprintf("burst-notif-%d", i)
+		expectedIDs[id] = true
+		msg := ipc.NotifyMsg{
+			Type:    ipc.TypeNotify,
+			ID:      id,
+			Title:   "Burst Title",
+			Body:    "Burst Body",
+			Urgency: "normal",
+		}
+		data, _ := json.Marshal(msg)
+		tp.writeLine(t, string(data))
+	}
+
+	// 紧接着发送 shutdown
+	tp.writeLine(t, `{"type":"shutdown"}`)
+
+	// 验证在子进程退出前，所有挂起的通知都已由 dispatcher 排空并回发了 ACK
+	receivedAcks := make(map[string]bool)
+	for len(receivedAcks) < count {
+		ackLine, err := tp.readLine(t, 5*time.Second)
+		if err != nil {
+			t.Fatalf("failed to read ack (received %d/%d): %v", len(receivedAcks), count, err)
+		}
+		var ack ipc.AckMsg
+		if err := json.Unmarshal([]byte(ackLine), &ack); err != nil {
+			t.Fatalf("failed to unmarshal ack line %q: %v", ackLine, err)
+		}
+		if ack.Type == ipc.TypeAck && ack.Ref == ipc.TypeNotify {
+			receivedAcks[ack.ID] = true
+		}
+	}
+
+	for id := range expectedIDs {
+		if !receivedAcks[id] {
+			t.Errorf("missing ack for notify ID %q", id)
+		}
+	}
+
+	exitCode := tp.waitExit(t, 5*time.Second)
+	if exitCode != 0 {
+		t.Errorf("expected exit code 0, got %d, stderr: %s", exitCode, tp.stderr.String())
+	}
+}
+
+func TestIntegration_PendingNotifyDrainOnStdinEOF(t *testing.T) {
+	cfgFile := createTempConfigFile(t, validConfigJSON)
+	tp := startTestHost(t, "--config", cfgFile)
+
+	// 等待 ready 握手
+	line, err := tp.readLine(t, 5*time.Second)
+	if err != nil {
+		t.Fatalf("failed to read ready message: %v", err)
+	}
+	var ready ipc.ReadyMsg
+	if err := json.Unmarshal([]byte(line), &ready); err != nil || ready.Type != ipc.TypeReady {
+		t.Fatalf("unexpected ready message: %s", line)
+	}
+
+	// 快速连续注入多个 notify 消息，随后立刻关闭 stdin (EOF)
+	const count = 5
+	expectedIDs := make(map[string]bool)
+	for i := 0; i < count; i++ {
+		id := fmt.Sprintf("eof-notif-%d", i)
+		expectedIDs[id] = true
+		msg := ipc.NotifyMsg{
+			Type:    ipc.TypeNotify,
+			ID:      id,
+			Title:   "EOF Title",
+			Body:    "EOF Body",
+			Urgency: "normal",
+		}
+		data, _ := json.Marshal(msg)
+		tp.writeLine(t, string(data))
+	}
+
+	// 立即关闭 stdin
+	if err := tp.stdin.Close(); err != nil {
+		t.Fatalf("failed to close stdin: %v", err)
+	}
+
+	// 验证在子进程自杀前，挂起通知均排空并回发 ACK
+	receivedAcks := make(map[string]bool)
+	for len(receivedAcks) < count {
+		ackLine, err := tp.readLine(t, 5*time.Second)
+		if err != nil {
+			t.Fatalf("failed to read ack (received %d/%d): %v", len(receivedAcks), count, err)
+		}
+		var ack ipc.AckMsg
+		if err := json.Unmarshal([]byte(ackLine), &ack); err != nil {
+			t.Fatalf("failed to unmarshal ack line %q: %v", ackLine, err)
+		}
+		if ack.Type == ipc.TypeAck && ack.Ref == ipc.TypeNotify {
+			receivedAcks[ack.ID] = true
+		}
+	}
+
+	for id := range expectedIDs {
+		if !receivedAcks[id] {
+			t.Errorf("missing ack for notify ID %q", id)
+		}
+	}
+
+	exitCode := tp.waitExit(t, 5*time.Second)
+	if exitCode != 0 {
+		t.Errorf("expected exit code 0, got %d, stderr: %s", exitCode, tp.stderr.String())
+	}
+}
+

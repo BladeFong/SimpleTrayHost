@@ -9,5 +9,11 @@
 
 - **IPC 协议与通信**：菜单结构静态化，增加已存在菜单项定向属性更新（`update`：Summary 文本/勾选/禁用），`click` 携带最新勾选状态，背压缓冲与读超限自愈。详见 [`modules/ipc.md`](modules/ipc.md)。
 - **生命周期守护**：启动加载本地配置、管道断开自杀（防孤儿进程）、Linux 内核 `PR_SET_PDEATHSIG`（条件编译隔离）、跨平台安全信号处理（Windows 排除 SIGHUP）、`sync.Once` 幂等注销守卫与静默关机。详见 [`modules/lifecycle.md`](modules/lifecycle.md)。
-- **托盘与菜单调度**：纯配置驱动静态菜单树（`config.json`）、复选框菜单项（`checked`）本地翻转自闭环并上报、原生句柄索引与 `update` 属性微调、子菜单展开本地自闭环、内置 URL 动作直接由 `cmd start` / `open` / `xdg-open` 调浏览器（不上报 IPC）、支持可选 `disabled` 状态项、叶子业务动作点击映射、Windows 高分屏 PerMonitorV2 矢量渲染。详见 [`modules/tray_menu.md`](modules/tray_menu.md)。
+- **托盘与菜单调度**：纯配置驱动静态菜单树（`config.json`）、复选框菜单项（`checked`）本地翻转自闭环并上报、原生句柄索引与 `update` 属性微调、子菜单展开本地自闭环、内置 URL 动作直接由 Win32 `ShellExecuteW` / `open` / `xdg-open` 调浏览器（不上报 IPC）、支持可选 `disabled` 状态项、叶子业务动作点击映射、Windows 高分屏 PerMonitorV2 矢量渲染。详见 [`modules/tray_menu.md`](modules/tray_menu.md)。
 - **系统通知分发**：Linux D-Bus 原位刷新（带容量上限防内存泄漏）、Windows 活跃托盘窗口复用（避免幽灵占位）、`critical` 警报分级（`NIIF_ERROR` 红色错误角标与警告音）、免注册表污染的便携式设计边界、macOS 裸二进制安全降级、大图标异常自愈不阻断正文。详见 [`modules/notification.md`](modules/notification.md)。
+
+## 代码审查与质量审计
+- [`docs/code-review-20261018-concurrency-and-quality.md`](docs/code-review-20261018-concurrency-and-quality.md)：全面覆盖并发安全、Channel 缓冲背压、异常排空自愈、Win32/D-Bus 句柄生命周期与退出清理顺序审计（已评定 `Approve`，全量问题闭环）。
+- [`docs/code-review-20261018-architecture-and-compatibility.md`](docs/code-review-20261018-architecture-and-compatibility.md)：全面覆盖 6 类 IPC 原子消息契约吻合度、三道防孤儿防线严密性、Windows DPI 与 Win32 消息窗口多实例隔离、macOS/Linux 通知驱动边界审计（已评定 `Approve`，全量问题闭环）。
+
+

@@ -1,5 +1,11 @@
 # 系统通知模块进度日志 (Notification Progress Log)
 
+### 2026-10-19 — 基于审查加固托盘窗口本进程 PID 隔离、降级窗口销毁与 D-Bus DCL
+
+- Windows 窗口本进程隔离与降级注销：托盘窗口查找增加 `GetWindowThreadProcessId` 校验本进程 PID，防止多实例串扰；为 `WindowsNotifier` 实现 `Close()` 方法，在退出时发送 `NIM_DELETE` 并销毁独立隐藏消息窗口，防止幽灵图标与句柄泄漏。
+- Linux D-Bus 连接并发加固与环境容错：`LinuxNotifier` 采用标准双重检查锁定（DCL）模式消除连接竞态，单测增加无 D-Bus 会话总线时 `t.Skipf` 优雅跳过。
+- 可观测性治理：`Dispatcher` 针对底层 `Show` 失败向 `os.Stderr` 规范打印警告日志，审查确认通过。
+
 ### 2026-10-18 — Windows 托盘通知挂接复用、Critical 警报区分与通知中心归档结论明确
 
 - 活跃托盘窗口复用：在 `host/notify/notify_windows.go` 中通过 `FindWindowExW` 动态定位 `GoGPUSystrayMsg` 托盘窗口，直接向既有托盘句柄发送 `NIM_MODIFY` 发射通知，杜绝重复创建窗口导致的幽灵占位与托盘图标被隐藏问题。

@@ -8,23 +8,30 @@ import (
 	"io"
 	"os"
 	"sync"
+	"time"
 )
 
-// ErrWriterClosed is returned when attempting to Send on a closed Writer.
-var ErrWriterClosed = errors.New("ipc writer is closed")
+var (
+	// ErrWriterClosed is returned when attempting to Send on a closed Writer.
+	ErrWriterClosed = errors.New("ipc writer is closed")
+
+	// ErrWriterDrainTimeout is returned when Close times out waiting for queued messages to drain.
+	ErrWriterDrainTimeout = errors.New("timeout waiting for ipc writer to drain")
+)
 
 // Writer provides a thread-safe, buffered stdout writer for JSON Lines IPC messages.
 // It uses a FIFO channel of capacity DefaultQueueSize (256) and a dedicated writer goroutine
 // to prevent blocking the host UI event loop while providing backpressure.
 type Writer struct {
-	out       io.Writer
-	ch        chan []byte
-	done      chan struct{}
-	sendWg    sync.WaitGroup
-	workerWg  sync.WaitGroup
-	mu        sync.Mutex
-	closed    bool
-	closeOnce sync.Once
+	out        io.Writer
+	ch         chan []byte
+	done       chan struct{}
+	sendWg     sync.WaitGroup
+	workerDone chan struct{}
+	mu         sync.Mutex
+	closed     bool
+	closeOnce  sync.Once
+	closeErr   error
 }
 
 // NewWriter creates a new Writer writing to out. If out is nil, os.Stdout is used.
@@ -33,17 +40,17 @@ func NewWriter(out io.Writer) *Writer {
 		out = os.Stdout
 	}
 	w := &Writer{
-		out:  out,
-		ch:   make(chan []byte, DefaultQueueSize),
-		done: make(chan struct{}),
+		out:        out,
+		ch:         make(chan []byte, DefaultQueueSize),
+		done:       make(chan struct{}),
+		workerDone: make(chan struct{}),
 	}
-	w.workerWg.Add(1)
 	go w.run()
 	return w
 }
 
 func (w *Writer) run() {
-	defer w.workerWg.Done()
+	defer close(w.workerDone)
 	bw := bufio.NewWriter(w.out)
 	for data := range w.ch {
 		if _, err := bw.Write(data); err != nil {
@@ -85,7 +92,8 @@ func (w *Writer) Send(msg any) error {
 // Close gracefully closes the writer:
 // 1. Marks the writer closed so no new Send calls are accepted.
 // 2. Signals any blocked Send calls to abort and return ErrWriterClosed.
-// 3. Closes the message channel and waits for the background worker to flush remaining queued messages.
+// 3. Closes the message channel.
+// 4. Waits for the background worker to flush remaining queued messages, up to 1 second timeout.
 func (w *Writer) Close() error {
 	w.closeOnce.Do(func() {
 		w.mu.Lock()
@@ -99,8 +107,13 @@ func (w *Writer) Close() error {
 		// Safely close message channel; no more sends can occur.
 		close(w.ch)
 
-		// Wait for background worker to flush all queued items.
-		w.workerWg.Wait()
+		// Wait for background worker to flush with a 1-second timeout.
+		select {
+		case <-w.workerDone:
+			w.closeErr = nil
+		case <-time.After(1 * time.Second):
+			w.closeErr = ErrWriterDrainTimeout
+		}
 	})
-	return nil
+	return w.closeErr
 }

@@ -234,6 +234,119 @@ func TestReader_Notify_IDValidation(t *testing.T) {
 	}
 }
 
+func TestReader_Notify_RequiredFieldsValidation(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+	}{
+		{
+			name: "missing title field",
+			line: `{"type":"notify","id":"n1","body":"Only Body"}` + "\n",
+		},
+		{
+			name: "empty title field",
+			line: `{"type":"notify","id":"n1","title":"","body":"Body"}` + "\n",
+		},
+		{
+			name: "whitespace title field",
+			line: `{"type":"notify","id":"n1","title":"   \t  \n ","body":"Body"}` + "\n",
+		},
+		{
+			name: "missing body field",
+			line: `{"type":"notify","id":"n1","title":"Only Title"}` + "\n",
+		},
+		{
+			name: "empty body field",
+			line: `{"type":"notify","id":"n1","title":"Title","body":""}` + "\n",
+		},
+		{
+			name: "whitespace body field",
+			line: `{"type":"notify","id":"n1","title":"Title","body":" \t \r\n "}` + "\n",
+		},
+		{
+			name: "both title and body empty",
+			line: `{"type":"notify","id":"n1","title":"","body":""}` + "\n",
+		},
+		{
+			name: "both title and body missing",
+			line: `{"type":"notify","id":"n1"}` + "\n",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var notifyCalled bool
+			var errorsReceived []ipc.ErrorMsg
+
+			r := ipc.NewReader(
+				strings.NewReader(tc.line),
+				nil,
+				func(msg ipc.NotifyMsg) { notifyCalled = true },
+				nil,
+				func(err ipc.ErrorMsg) { errorsReceived = append(errorsReceived, err) },
+			)
+
+			if err := r.Listen(); err != nil {
+				t.Fatalf("Listen returned error: %v", err)
+			}
+
+			if notifyCalled {
+				t.Errorf("onNotify should not be called when title or body is invalid")
+			}
+			if len(errorsReceived) != 1 {
+				t.Fatalf("expected 1 error, got %d: %+v", len(errorsReceived), errorsReceived)
+			}
+			if errorsReceived[0].Code != ipc.ErrCodeInvalidJSON {
+				t.Errorf("expected ErrCodeInvalidJSON, got %s", errorsReceived[0].Code)
+			}
+			if !strings.Contains(errorsReceived[0].Message, "notify requires non-empty title and body") {
+				t.Errorf("unexpected error message: %s", errorsReceived[0].Message)
+			}
+			if errorsReceived[0].Fatal {
+				t.Errorf("expected non-fatal error")
+			}
+		})
+	}
+
+	t.Run("recovery and self-healing after invalid notify", func(t *testing.T) {
+		input := `{"type":"notify","id":"bad-1","title":"","body":"Body"}` + "\n" +
+			`{"type":"notify","id":"good-1","title":"Valid Title","body":"Valid Body"}` + "\n" +
+			`{"type":"shutdown"}` + "\n"
+
+		var receivedNotifies []ipc.NotifyMsg
+		var shutdownCalled bool
+		var errorsReceived []ipc.ErrorMsg
+
+		r := ipc.NewReader(
+			strings.NewReader(input),
+			nil,
+			func(msg ipc.NotifyMsg) { receivedNotifies = append(receivedNotifies, msg) },
+			func() { shutdownCalled = true },
+			func(err ipc.ErrorMsg) { errorsReceived = append(errorsReceived, err) },
+		)
+
+		if err := r.Listen(); err != nil {
+			t.Fatalf("Listen failed: %v", err)
+		}
+
+		if len(errorsReceived) != 1 {
+			t.Fatalf("expected 1 error, got %d", len(errorsReceived))
+		}
+		if errorsReceived[0].Code != ipc.ErrCodeInvalidJSON {
+			t.Errorf("expected ErrCodeInvalidJSON, got %s", errorsReceived[0].Code)
+		}
+		if len(receivedNotifies) != 1 {
+			t.Fatalf("expected 1 valid notify delivered, got %d", len(receivedNotifies))
+		}
+		if receivedNotifies[0].ID != "good-1" || receivedNotifies[0].Title != "Valid Title" || receivedNotifies[0].Body != "Valid Body" {
+			t.Errorf("unexpected notify delivered: %+v", receivedNotifies[0])
+		}
+		if !shutdownCalled {
+			t.Errorf("expected shutdown to be called")
+		}
+	})
+}
+
 func TestReader_InvalidUpdatePayload(t *testing.T) {
 	tests := []struct {
 		name string

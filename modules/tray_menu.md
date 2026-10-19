@@ -27,8 +27,9 @@
    - 用户点击复选框项时，宿主在本地直接翻转勾选状态刷新 UI，同时上报携带最新状态的 `click` 事件（`{"type":"click","id":"...","checked":bool}`），无需父进程回执下发。
 3. **层级跳转本地消化**：
    - 用户展开子菜单或在层级组间跳转，由原生菜单系统自身处理，不产生任何 IPC 流量。
-4. **内置 URL 动作项本地直调**：
-   - 菜单项声明 `"url": "http://..."` 时，宿主点击直接非阻塞调用 OS 默认浏览器打开（Linux: `xdg-open`、macOS: `open`、Windows: `cmd /c start "" <url>`），本地完成，绝不上报 IPC。
+4. **内置 URL 动作项本地直调与 Windows 原生 ShellExecute 重构**：
+   - 菜单项声明 `"url": "http://..."` 时，宿主点击直接非阻塞调用 OS 默认浏览器打开（Linux: `xdg-open`、macOS: `open`），本地完成，绝不上报 IPC；
+   - Windows 平台彻底废除 `cmd /c start ""` 命令行拼装机制，全面重构为纯 Go Win32 `ShellExecuteW` 系统调用，消除 URL 中 `&` 参数被 shell 截断风险与控制台黑框瞬时闪烁，严格保持零 CGO。
 5. **叶子业务动作映射**：
    - 仅对具备 `id` 且无 `url` 的叶子业务动作项注册回调并向 stdout 输出 `{"type":"click", "id":"..."}`。
 6. **配置校验防冲突**：

@@ -1,5 +1,11 @@
 # 生命周期与守护模块进度日志 (Lifecycle Progress Log)
 
+### 2026-10-19 — 基于审查加固清理项 panic 隔离与 Linux 防孤儿瞬时竞态自愈
+
+- 退出清理链 panic 隔离：在 `ExitGuard.Exit` 遍历清理项时，为每个清理回调包装闭包 `defer recover()`，保证单个清理项 panic 不阻断其余清理项及最终退出。
+- Linux 孤儿逃逸防护：在 `SetupParentDeathSignal` 设置 `PR_SET_PDEATHSIG` 后立即检测 `os.Getppid() == 1`，父进程预先死亡时主动向自身发送 `SIGTERM` 终结退出。
+- 自动化测试与审查闭环：新增单项与多项 cleanup panic 穿透隔离测试及 Linux 孤儿自杀命名空间隔离测试，审查确认通过。
+
 ### 2026-10-17 — 完成 Task 6 进程生命周期守护与防孤儿防线落地与全量测试闭环
 
 - 实现 `ExitGuard` 幂等注销守卫：在 `host/lifecycle/lifecycle.go` 中基于 `sync.Once` 与 `atomic.Bool` 确保清理回调按 FIFO 顺序执行且仅执行一次，支持自定义 `exitFn` 便于单测与状态实时感知。

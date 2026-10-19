@@ -97,8 +97,8 @@ func main() {
 
 	// 8. 构建退出守护者与信号监听
 	guard := lifecycle.NewExitGuard(
-		func() { trayIcon.Remove() },
 		func() { dispatcher.Close() },
+		func() { trayIcon.Remove() },
 		func() { _ = writer.Close() },
 	)
 	stopSig := lifecycle.SetupSignalHandler(func(code int) {
@@ -144,6 +144,7 @@ func main() {
 
 	// 11. 进入原生托盘事件主循环
 	if err := trayIcon.Run(); err != nil {
+		_ = writer.Send(ipc.NewErrorMsg(ipc.ErrCodeTrayInitFailed, fmt.Sprintf("tray event loop failed: %v", err), true))
 		guard.Exit(1)
 	}
 	guard.Exit(0)

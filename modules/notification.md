@@ -22,8 +22,9 @@
 1. **Linux D-Bus `replacesId` 原位更新与内存上限**：
    - 基于 `godbus/dbus/v5` 直调 `org.freedesktop.Notifications.Notify`。
    - 内部维护业务 ID 到 D-Bus uint32 ID 映射，相同 ID 再次送达时传入 `replacesId` 实现原位平滑刷新，杜绝通知轰炸。映射表施加最大容量上限（如 512 条），淘汰陈旧条目，杜绝高频长周期运行下的内存泄漏。
-2. **Windows 纯 Go Win32 托盘气泡通知与活跃窗口复用**：
-   - 动态识别活动托盘消息窗口（`GoGPUSystrayMsg`），复用既有图标句柄向 Explorer 发送 `NIM_MODIFY` 发射通知，彻底杜绝创建独立通知窗口导致的幽灵占位符或现有托盘图标丢失问题。
+2. **Windows 纯 Go Win32 托盘气泡通知、本进程 PID 隔离与降级窗口销毁清理**：
+   - 动态识别活动托盘消息窗口（`GoGPUSystrayMsg`），引入 `GetWindowThreadProcessId` 校验窗口 PID 等于当前进程 PID，确保仅复用属于本进程的窗口，防止多实例串扰；
+   - 降级独立窗口治理：为 `WindowsNotifier` 实现 `Close()` 方法，在宿主退出或降级路径终止时发送 `Shell_NotifyIconW(NIM_DELETE)` 并调用 `DestroyWindow` 销毁隐藏窗口，杜绝幽灵图标与句柄泄漏；
    - 严格遵照 `urgency` 设置 `dwInfoFlags`：`critical` 级别映射为 `NIIF_ERROR`（0x03），展现系统红色警报角标并触发强警示提示音；`normal`/`low` 级别维持 `NIIF_INFO`（0x01）。
    - 业务端 PNG 图标通过 Go `image/png` 标准库解码转换为 HICON 并应用 `NIIF_USER`；解码失败或格式不支持时回退为默认图标，保证文本正常展示。
 3. **macOS 裸二进制降级机制**：
@@ -34,3 +35,6 @@
    - 机制约束：Win32 `Shell_NotifyIconW` 在 Windows 10/11 下被微软定义为“瞬时提示（Transient Balloon）”，横幅退场或被点击/关闭后系统直接销毁，不进入 `Win + N` 操作中心历史记录。
    - 准入限制：若需在操作中心留存历史卡片，必须接入 WinRT `Windows.UI.Notifications`，且必须在注册表 `HKCU\Software\Classes\AppUserModelId` 登记元数据或在开始菜单部署带 `System.AppUserModel.ID` 的快捷方式。
    - 架构取舍：`SimpleTrayHost` 作为轻量、免安装、零污染的便携式宿主（Portable Host），维持纯净免注册表设计，不向用户系统注册表注入临时条目，坚持标准轻量托盘气泡通知。
+6. **Linux D-Bus 惰性连接并发加固（DCL）与通知分发可观测性**：
+   - `LinuxNotifier` 采用标准双重检查锁定（DCL）模式与互斥锁保护 `ensureConn()`，彻底消除高并发多协程派发通知时的连接重复建立与句柄竞态；测试用例前置 `dbus.SessionBus()` 探针并在缺失会话总线时 `t.Skipf` 优雅跳过；
+   - 可观测性治理：`Dispatcher` 在调用底层 `notifier.Show()` 失败时，向 `os.Stderr` 规范打印警告诊断日志，兼顾 stderr 诊断可观测性与 stdout IPC 纯净度。

@@ -28,3 +28,6 @@
    - 基于 `bufio.Reader` 自定义行读取，超 64KB 自动丢弃至 `\n` 并报错 `MESSAGE_TOO_LARGE`，随后自愈；自动剥离末尾 `\r` 兼容 CRLF。
 4. **日志治理**：
    - 生产环境 `stderr` 默认全静默；通过 `SIMPLE_TRAY_DEBUG=1` 或 `--debug` 开启帧追踪。
+5. **协议边界校验与写通道超时防死锁**：
+   - 协议边界防御：在 `TypeNotify` 解析中增加 `title` 与 `body` 必填参数校验及空白字符过滤，缺失或全空白时向父进程分发 `ErrCodeInvalidJSON` 并拦截派发，保证协议契约严密；
+   - 优雅排空与超时兜底：`Writer.Close()` 监听写入协程结束信号并设置最多 1 秒的超时保护（导出 `ErrWriterDrainTimeout`），在父进程死锁或管道阻塞时保障宿主退出不发生悬挂。

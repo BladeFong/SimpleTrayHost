@@ -159,3 +159,108 @@ func TestExitGuard_NilCleanupsAndNilExitFn(t *testing.T) {
 		t.Errorf("expected custom exitFn to be called")
 	}
 }
+
+func TestExitGuard_CleanupPanicIsolation(t *testing.T) {
+	var executed []string
+	var mu sync.Mutex
+
+	record := func(name string) {
+		mu.Lock()
+		defer mu.Unlock()
+		executed = append(executed, name)
+	}
+
+	exitCalled := false
+	exitCode := -1
+
+	guard := lifecycle.NewExitGuard(
+		func() {
+			record("cleanup-1")
+		},
+		func() {
+			record("cleanup-2-panic")
+			panic("unexpected boom in cleanup-2")
+		},
+		func() {
+			record("cleanup-3")
+		},
+		func() {
+			record("cleanup-4-panic")
+			panic(42)
+		},
+		func() {
+			record("cleanup-5")
+		},
+	)
+
+	guard.SetExitFn(func(code int) {
+		exitCalled = true
+		exitCode = code
+	})
+
+	guard.Exit(99)
+
+	if !guard.HasExited() {
+		t.Errorf("expected HasExited() to be true even after cleanup panics")
+	}
+	if !exitCalled {
+		t.Errorf("expected exitFn to be called despite cleanup panics")
+	}
+	if exitCode != 99 {
+		t.Errorf("expected exit code 99, got %d", exitCode)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	expected := []string{"cleanup-1", "cleanup-2-panic", "cleanup-3", "cleanup-4-panic", "cleanup-5"}
+	if len(executed) != len(expected) {
+		t.Fatalf("expected %d cleanups executed, got %d: %v", len(expected), len(executed), executed)
+	}
+	for i, name := range expected {
+		if executed[i] != name {
+			t.Errorf("at index %d: expected %s, got %s", i, name, executed[i])
+		}
+	}
+}
+
+func TestExitGuard_MultipleCleanupsPanic(t *testing.T) {
+	var executedCount atomic.Int32
+	exitCalled := false
+	exitCode := -1
+
+	guard := lifecycle.NewExitGuard(
+		func() {
+			executedCount.Add(1)
+			panic("panic 1")
+		},
+		func() {
+			executedCount.Add(1)
+			panic("panic 2")
+		},
+		func() {
+			executedCount.Add(1)
+			panic(nil)
+		},
+	)
+
+	guard.SetExitFn(func(code int) {
+		exitCalled = true
+		exitCode = code
+	})
+
+	guard.Exit(123)
+
+	if !guard.HasExited() {
+		t.Errorf("expected HasExited() to be true")
+	}
+	if !exitCalled {
+		t.Errorf("expected exitFn to be called")
+	}
+	if exitCode != 123 {
+		t.Errorf("expected exit code 123, got %d", exitCode)
+	}
+	if executedCount.Load() != 3 {
+		t.Errorf("expected all 3 panicking cleanups to be executed, got %d", executedCount.Load())
+	}
+}
+

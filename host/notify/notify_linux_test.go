@@ -277,3 +277,70 @@ func TestLinuxNotifier_ShowErrorHandling(t *testing.T) {
 	_ = clientConn
 }
 
+// TestLinuxNotifier_EnsureConn_ConcurrentDCL 验证多协程并发调用 ensureConn 时的并发安全性与惰性建立机制。
+func TestLinuxNotifier_EnsureConn_ConcurrentDCL(t *testing.T) {
+	if _, err := dbus.SessionBus(); err != nil {
+		t.Skipf("skipping test: D-Bus session bus not available: %v", err)
+	}
+
+	notifier := NewLinuxNotifier(nil, NewBoundedIDMap(10))
+
+	var wg sync.WaitGroup
+	const goroutines = 20
+	for i := 0; i < goroutines; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = notifier.ensureConn()
+		}()
+	}
+	wg.Wait()
+
+	if notifier.getConn() == nil {
+		t.Fatal("expected conn to be initialized after ensureConn")
+	}
+
+	// 再次调用快速返回
+	if err := notifier.ensureConn(); err != nil {
+		t.Fatalf("ensureConn failed when conn already established: %v", err)
+	}
+
+	// 清理连接
+	_ = notifier.Close()
+}
+
+// TestLinuxNotifier_Close 验证 LinuxNotifier.Close 释放连接、清空句柄及幂等性。
+func TestLinuxNotifier_Close(t *testing.T) {
+	if _, err := dbus.SessionBus(); err != nil {
+		t.Skipf("skipping test: D-Bus session bus not available: %v", err)
+	}
+
+	notifier := NewLinuxNotifier(nil, NewBoundedIDMap(10))
+
+	// conn 为 nil 时调用 Close 不应报错
+	if err := notifier.Close(); err != nil {
+		t.Fatalf("Close on nil conn returned error: %v", err)
+	}
+
+	// 建立连接后 Close
+	if err := notifier.ensureConn(); err != nil {
+		t.Fatalf("ensureConn failed: %v", err)
+	}
+	if notifier.getConn() == nil {
+		t.Fatal("expected non-nil conn")
+	}
+
+	if err := notifier.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+	if notifier.getConn() != nil {
+		t.Fatal("expected conn to be reset to nil after Close")
+	}
+
+	// 第二次调用 Close 幂等安全
+	if err := notifier.Close(); err != nil {
+		t.Fatalf("second Close failed: %v", err)
+	}
+}
+
+

@@ -1,6 +1,8 @@
 package notify
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -174,7 +176,7 @@ func (d *Dispatcher) Post(msg ipc.NotifyMsg) {
 	}
 }
 
-// Close 优雅关闭派发队列，等待已排队的通知处理完毕后退出。
+// Close 优雅关闭派发队列，等待已排队的通知处理完毕后退出，并释放 Notifier 资源。
 func (d *Dispatcher) Close() {
 	d.closeOnce.Do(func() {
 		d.mu.Lock()
@@ -185,6 +187,12 @@ func (d *Dispatcher) Close() {
 		d.sendWg.Wait()
 		close(d.ch)
 		d.workerWg.Wait()
+
+		if c, ok := d.notifier.(io.Closer); ok {
+			_ = c.Close()
+		} else if c, ok := d.notifier.(interface{ Close() }); ok {
+			c.Close()
+		}
 	})
 }
 
@@ -220,7 +228,9 @@ func (d *Dispatcher) process(msg ipc.NotifyMsg) {
 
 	// 3. 调用 notifier.Show(msg) 发射通知
 	if d.notifier != nil {
-		_ = d.notifier.Show(msg)
+		if err := d.notifier.Show(msg); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: notification delivery failed: %v\n", err)
+		}
 	}
 
 	// 4. 若 writer != nil，回发 ack 确认消息

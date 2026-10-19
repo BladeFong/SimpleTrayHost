@@ -27,3 +27,6 @@
    - `shutdown` 处理采用方案 B，不发送额外 ack，由父进程以进程退出作为终止确认信号，彻底杜绝管道破裂异常。
 4. **主线程锁定与事件循环**：
    - `main()` 强制声明 `runtime.LockOSThread()`，并将 `ready` 投递绑定至底层 `onReady` 钩子。
+5. **清理链 panic 隔离与 Linux 防孤儿瞬时竞态防护**：
+   - 异常隔离保护：`ExitGuard` 遍历清理项切片时，为每个 `cleanup()` 闭包包裹独立的 `defer recover()`，保证单个清理回调发生 panic 时不阻断后续清理项与最终的 `exitFn` 退出执行；
+   - 瞬时孤儿兜底：Linux 下 `unix.Prctl` 设置 `PR_SET_PDEATHSIG` 成功后立即检查 `os.Getppid() == 1`，若父进程在信号绑定前已先退出（已被 init/systemd 领养），宿主主动向自身发送 `syscall.SIGTERM` 自毁退出，彻底消除孤儿逃逸盲区。

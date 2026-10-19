@@ -2,6 +2,7 @@ package tray
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -251,6 +252,37 @@ func TestSetCommandRunner_RestoreAndReset(t *testing.T) {
 	runnerMu.RUnlock()
 	if !isDefault {
 		t.Error("expected commandRunner to be set after ResetCommandRunner")
+	}
+	if isCommandRunnerOverridden() {
+		t.Error("expected isCommandRunnerOverridden() to be false after ResetCommandRunner")
+	}
+}
+
+func TestSentinelErrors(t *testing.T) {
+	sentinels := []struct {
+		name string
+		err  error
+		msg  string
+	}{
+		{"ErrEmptyURL", ErrEmptyURL, "url is empty"},
+		{"ErrInvalidScheme", ErrInvalidScheme, "invalid url scheme: only http and https are supported"},
+		{"ErrMissingHost", ErrMissingHost, "url host is empty"},
+		{"ErrShellExecute", ErrShellExecute, "ShellExecuteW failed"},
+	}
+
+	for _, s := range sentinels {
+		t.Run(s.name, func(t *testing.T) {
+			if s.err == nil {
+				t.Fatalf("%s is nil", s.name)
+			}
+			if s.err.Error() != s.msg {
+				t.Errorf("expected %s message %q, got %q", s.name, s.msg, s.err.Error())
+			}
+			wrapped := fmt.Errorf("wrapped: %w", s.err)
+			if !errors.Is(wrapped, s.err) {
+				t.Errorf("expected errors.Is to match %s", s.name)
+			}
+		})
 	}
 }
 

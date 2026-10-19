@@ -47,7 +47,12 @@ func (g *ExitGuard) Exit(code int) {
 		g.exited.Store(true)
 		for _, cleanup := range g.cleanups {
 			if cleanup != nil {
-				cleanup()
+				func() {
+					defer func() {
+						_ = recover()
+					}()
+					cleanup()
+				}()
 			}
 		}
 		exit := g.exitFn

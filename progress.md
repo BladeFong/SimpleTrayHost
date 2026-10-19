@@ -1,5 +1,14 @@
 # 项目总体进度日志 (Progress Log)
 
+### 2026-10-19 — 基于审查加固全模块并发安全、协议时序与平台兼容性并达成双 Approve
+
+- 托盘事件循环与清理时序闭环（`host/main.go`, `host/demo.go`）：纠正 `ExitGuard` 依赖逆序清理（`dispatcher.Close()` $\rightarrow$ `trayIcon.Remove()` $\rightarrow$ `writer.Close()`），确保挂起通知排空；`trayIcon.Run()` 异常时向父进程回发 `TRAY_INIT_FAILED` 致命错误帧。
+- 协议边界校验与写通道防死锁（`host/ipc/`）：在 `TypeNotify` 中增加 `title`/`body` 必填参数校验及空白过滤拦截；`Writer.Close()` 增加 1 秒超时控制与 `ErrWriterDrainTimeout`，消除父进程死锁导致的宿主关机挂起。
+- 退出异常隔离与 Linux 防孤儿（`host/lifecycle/`）：`ExitGuard` 遍历清理项为每个回调增加闭包 `defer recover()` 异常隔离；Linux 下设置 `PR_SET_PDEATHSIG` 后立即核验 `os.Getppid() == 1` 并自杀防孤儿。
+- Windows 浏览器调起原生重构（`host/tray/`）：彻底废除 `cmd /c start ""` 命令行拼接，改为纯 Win32 `ShellExecuteW` 原生系统调用，彻底杜绝命令行 `&` 截断与 CMD 黑框。
+- Windows 托盘隔离与 Linux D-Bus 加固（`host/notify/`）：Win32 托盘窗口查找增加当前进程 PID 严格校验；为 `WindowsNotifier` 实现 `Close()` 销毁隐藏窗口并注销图标；Linux D-Bus 连接初始化采用并发安全的双重检查锁定（DCL）；底层通知失败向 `os.Stderr` 规范打印警告。
+- 质量保证与双 Approve：全模块单元测试与集成测试全绿，通过零竞态（`-race`）与全平台交叉编译验证，两份审查报告正式评定为 `Approve`。
+
 ### 2026-10-18 — 编写 GitHub 仓库官方 README.md 与集成指南
 
 - 完善开源仓库主页文档：在根目录创建 `README.md`，面向开发者详尽阐述“单入口伴生进程架构”、资源存放约定（`resources/`）、自动化集成配置（Git Submodule / 构建脚本自动拉取）、单行交叉编译打包流水线、业务主程序运行时生命周期管理与 IPC 协议速查。

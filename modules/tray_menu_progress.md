@@ -1,5 +1,10 @@
 # 托盘与菜单模块进度日志 (Tray Menu Progress Log)
 
+### 2026-10-19 — 基于审查重构 Windows 原生浏览器调起并消除参数截断
+
+- 原生 Win32 浏览器调起重构：在 `host/tray/browser_windows.go` 中彻底废除 `cmd /c start ""` 命令行拼接，改为纯 Go Win32 `ShellExecuteW` 系统调用，消除 URL 中 `&` 参数截断风险与控制台黑框弹出，严格满足零 CGO。
+- 架构兼容与测试桩：导出 `ErrShellExecute` 并提供可注入的测试桩与通用 `commandRunner` 桥接，重构 Windows 专用单元测试，审查确认通过。
+
 ### 2026-10-18 — Windows 高分屏 High-DPI 渲染适配与字体清晰化闭环
 
 - 高分屏菜单清晰度优化：在 `host/dpi_windows.go` 中通过 `user32.dll` 声明 `SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)`（并向下兼容 `SetProcessDpiAwareness` 与 `SetProcessDPIAware`）。

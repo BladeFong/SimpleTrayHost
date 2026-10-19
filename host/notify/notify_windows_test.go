@@ -52,3 +52,16 @@ func TestWindowsNotifier_CreateHICONFromPNG_Valid(t *testing.T) {
 	}
 	procDestroyIcon.Call(hicon)
 }
+
+// TestWindowsNotifier_Close 验证 WindowsNotifier.Close 释放资源与幂等性。
+func TestWindowsNotifier_Close(t *testing.T) {
+	n := NewWindowsNotifier()
+	if err := n.Close(); err != nil {
+		t.Fatalf("expected nil error on first Close, got %v", err)
+	}
+	// 验证多次 Close 幂等安全
+	if err := n.Close(); err != nil {
+		t.Fatalf("expected nil error on second Close, got %v", err)
+	}
+}
+

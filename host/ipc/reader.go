@@ -152,6 +152,10 @@ func (r *Reader) processLine(data []byte) {
 			r.dispatchError(ErrCodeInvalidJSON, "notify message missing id", false)
 			return
 		}
+		if strings.TrimSpace(msg.Title) == "" || strings.TrimSpace(msg.Body) == "" {
+			r.dispatchError(ErrCodeInvalidJSON, "notify requires non-empty title and body", false)
+			return
+		}
 		if r.onNotify != nil {
 			r.onNotify(msg)
 		}

@@ -49,6 +49,40 @@ func (n *LinuxNotifier) getConn() *dbus.Conn {
 	return n.conn
 }
 
+// ensureConn 使用双重检查锁定（DCL）确保并发场景下安全地惰性建立或复用 D-Bus 连接。
+func (n *LinuxNotifier) ensureConn() error {
+	if n.getConn() != nil {
+		return nil
+	}
+
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	if n.conn != nil {
+		return nil
+	}
+
+	conn, err := dbus.SessionBus()
+	if err != nil {
+		return fmt.Errorf("connect to dbus session bus: %w", err)
+	}
+	n.conn = conn
+	return nil
+}
+
+// Close 释放并关闭 D-Bus 连接。
+func (n *LinuxNotifier) Close() error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	if n.conn != nil {
+		err := n.conn.Close()
+		n.conn = nil
+		return err
+	}
+	return nil
+}
+
 func isDbusConnClosed(err error) bool {
 	if err == nil {
 		return false
@@ -64,16 +98,12 @@ func isDbusConnClosed(err error) bool {
 
 // Show 向 Session Bus 的 /org/freedesktop/Notifications 发射桌面通知。
 func (n *LinuxNotifier) Show(msg ipc.NotifyMsg) error {
+	if err := n.ensureConn(); err != nil {
+		return err
+	}
 	conn := n.getConn()
 	if conn == nil {
-		var err error
-		conn, err = dbus.SessionBus()
-		if err != nil {
-			return fmt.Errorf("connect to dbus session bus: %w", err)
-		}
-		n.mu.Lock()
-		n.conn = conn
-		n.mu.Unlock()
+		return fmt.Errorf("dbus session bus not available")
 	}
 
 	var replacesID uint32

@@ -188,8 +188,8 @@ func runDemo() {
 	logDebug("systray configured icon, tooltip, and menu")
 
 	guard := lifecycle.NewExitGuard(
-		func() { logDebug("guard cleanup: removing trayIcon"); trayIcon.Remove() },
 		func() { logDebug("guard cleanup: closing dispatcher"); dispatcher.Close() },
+		func() { logDebug("guard cleanup: removing trayIcon"); trayIcon.Remove() },
 		func() { logDebug("guard cleanup: closing writer"); _ = writer.Close() },
 		func() { logDebug("guard cleanup: closing hostInW"); _ = hostInW.Close() },
 	)

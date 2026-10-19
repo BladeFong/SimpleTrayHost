@@ -282,3 +282,58 @@ func TestWriter_UnderlyingWriterError(t *testing.T) {
 		t.Fatalf("Writer.Close timed out on failing underlying writer")
 	}
 }
+
+// blockingWriter blocks on Write until unblock channel is closed.
+type blockingWriter struct {
+	writeStarted chan struct{}
+	unblock      chan struct{}
+}
+
+func (b *blockingWriter) Write(p []byte) (n int, err error) {
+	select {
+	case b.writeStarted <- struct{}{}:
+	default:
+	}
+	<-b.unblock
+	return len(p), nil
+}
+
+func TestWriter_DrainTimeout(t *testing.T) {
+	bw := &blockingWriter{
+		writeStarted: make(chan struct{}, 1),
+		unblock:      make(chan struct{}),
+	}
+	defer close(bw.unblock)
+
+	w := ipc.NewWriter(bw)
+
+	// Send message to trigger worker Write
+	if err := w.Send(ipc.NewClickMsg("slow-msg")); err != nil {
+		t.Fatalf("Send failed: %v", err)
+	}
+
+	// Wait for worker to enter Write
+	select {
+	case <-bw.writeStarted:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatalf("worker did not enter Write in time")
+	}
+
+	// Close should timeout after 1 second
+	start := time.Now()
+	err := w.Close()
+	elapsed := time.Since(start)
+
+	if elapsed < 900*time.Millisecond {
+		t.Errorf("expected Close to wait at least ~1s for timeout, elapsed: %v", elapsed)
+	}
+	if !errors.Is(err, ipc.ErrWriterDrainTimeout) {
+		t.Fatalf("expected ErrWriterDrainTimeout, got: %v", err)
+	}
+
+	// Idempotent close returns the same cached error
+	err2 := w.Close()
+	if !errors.Is(err2, ipc.ErrWriterDrainTimeout) {
+		t.Errorf("expected second Close to return ErrWriterDrainTimeout, got: %v", err2)
+	}
+}

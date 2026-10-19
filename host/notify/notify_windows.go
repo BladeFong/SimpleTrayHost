@@ -49,6 +49,7 @@ var (
 	procCreateIconFromResourceEx = user32.NewProc("CreateIconFromResourceEx")
 	procDestroyIcon              = user32.NewProc("DestroyIcon")
 	procFindWindowExW            = user32.NewProc("FindWindowExW")
+	procGetWindowThreadProcessId = user32.NewProc("GetWindowThreadProcessId")
 )
 
 type notifyIconData struct {
@@ -177,14 +178,23 @@ func findSystrayWindow() (uintptr, uint32) {
 	if err != nil {
 		return 0, 0
 	}
-	hwnd, _, _ := procFindWindowExW.Call(
-		hwndMessage,
-		0,
-		uintptr(unsafe.Pointer(className)),
-		0,
-	)
-	if hwnd != 0 {
-		return hwnd, 1
+	currentPID := windows.GetCurrentProcessId()
+	var childHwnd uintptr
+	for {
+		childHwnd, _, _ = procFindWindowExW.Call(
+			hwndMessage,
+			childHwnd,
+			uintptr(unsafe.Pointer(className)),
+			0,
+		)
+		if childHwnd == 0 {
+			break
+		}
+		var pid uint32
+		procGetWindowThreadProcessId.Call(childHwnd, uintptr(unsafe.Pointer(&pid)))
+		if pid == currentPID {
+			return childHwnd, 1
+		}
 	}
 	return 0, 0
 }
@@ -342,6 +352,30 @@ func (n *WindowsNotifier) Show(msg ipc.NotifyMsg) error {
 		return fmt.Errorf("Shell_NotifyIconW failed")
 	}
 
+	return nil
+}
+
+// Close 释放 WindowsNotifier 占用的 Win32 消息窗口与通知图标句柄。
+func (n *WindowsNotifier) Close() error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	if n.hwnd == 0 {
+		return nil
+	}
+
+	if n.iconCreated {
+		nid := notifyIconData{
+			cbSize: uint32(unsafe.Sizeof(notifyIconData{})),
+			hWnd:   n.hwnd,
+			uID:    n.uid,
+		}
+		_, _, _ = procShellNotifyIconW.Call(nimDelete, uintptr(unsafe.Pointer(&nid)))
+		n.iconCreated = false
+	}
+
+	_, _, _ = procDestroyWindow.Call(n.hwnd)
+	n.hwnd = 0
 	return nil
 }
 

@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"log"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -65,11 +68,32 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// syncBuffer 是并发安全的 bytes.Buffer：cmd.Stderr 由 exec 的内部拷贝协程写入，
+// 而测试在子进程存活期间（如启动期软降级告警断言）就会读取 stderr，
+// 两者必须互斥，否则 -race 下报 DATA RACE。
+// 保留 String() 方法签名，既有 tp.stderr.String() 断言用法零改动。
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 type testProcess struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
 	stdout *bufio.Reader
-	stderr *bytes.Buffer
+	stderr *syncBuffer
 	lines  chan string
 	errs   chan error
 }
@@ -85,7 +109,7 @@ func startTestHost(t *testing.T, args ...string) *testProcess {
 	if err != nil {
 		t.Fatalf("failed to create stdout pipe: %v", err)
 	}
-	stderr := &bytes.Buffer{}
+	stderr := &syncBuffer{}
 	cmd.Stderr = stderr
 
 	if err := cmd.Start(); err != nil {
@@ -189,7 +213,25 @@ func createTempConfigFile(t *testing.T, content string) string {
 	if err := tmpFile.Close(); err != nil {
 		t.Fatalf("failed to close temp config: %v", err)
 	}
+	// 补齐 validConfigJSON 引用的 icons/icon.png，保证用例走真实 happy path
+	// （图标缺失会在 ready 之后上报 RESOURCE_NOT_FOUND，改变 stdout 消息序列）
+	writeTestIconPNG(t, filepath.Join(filepath.Dir(tmpFile.Name()), "icons", "icon.png"))
 	return tmpFile.Name()
+}
+
+// writeTestIconPNG 生成一个最小有效 PNG 文件，供集成测试配置引用。
+func writeTestIconPNG(t *testing.T, path string) {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatalf("failed to encode test png: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("failed to create test icon dir: %v", err)
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatalf("failed to write test png: %v", err)
+	}
 }
 
 func TestIntegration_Lifecycle_FullFlow(t *testing.T) {
@@ -537,6 +579,62 @@ func TestIntegration_IconSoftDegradation(t *testing.T) {
 			t.Fatalf("unexpected ready message: %s", line)
 		}
 
+		// 图标缺失：ready 之后应上报非致命 RESOURCE_NOT_FOUND，且不阻塞后续消息处理
+		line, err = tp.readLine(t, 5*time.Second)
+		if err != nil {
+			t.Fatalf("failed to read icon error message: %v", err)
+		}
+		var iconErr ipc.ErrorMsg
+		if err := json.Unmarshal([]byte(line), &iconErr); err != nil {
+			t.Fatalf("failed to parse icon error json %q: %v", line, err)
+		}
+		if iconErr.Code != ipc.ErrCodeResourceNotFound || iconErr.Fatal {
+			t.Errorf("expected non-fatal RESOURCE_NOT_FOUND, got %+v", iconErr)
+		}
+
+		// 图标错误属于软降级：宿主必须继续正常处理后续消息。
+		// 依次注入 notify 与 update，断言各自的 ack 正常回发。
+		notifyBytes, _ := json.Marshal(ipc.NotifyMsg{
+			Type:    ipc.TypeNotify,
+			ID:      "post-error-notif",
+			Title:   "Post Icon Error",
+			Body:    "host must keep serving messages after icon errors",
+			Urgency: "normal",
+		})
+		tp.writeLine(t, string(notifyBytes))
+
+		line, err = tp.readLine(t, 5*time.Second)
+		if err != nil {
+			t.Fatalf("failed to read notify ack after icon error: %v", err)
+		}
+		var notifyAck ipc.AckMsg
+		if err := json.Unmarshal([]byte(line), &notifyAck); err != nil {
+			t.Fatalf("failed to parse notify ack %q: %v", line, err)
+		}
+		if notifyAck.Type != ipc.TypeAck || notifyAck.Ref != ipc.TypeNotify || notifyAck.ID != "post-error-notif" {
+			t.Errorf("unexpected notify ack after icon error: %+v", notifyAck)
+		}
+
+		newText := "Item 1 (Updated)"
+		updateBytes, _ := json.Marshal(ipc.UpdateMsg{
+			Type: ipc.TypeUpdate,
+			ID:   "item1",
+			Text: &newText,
+		})
+		tp.writeLine(t, string(updateBytes))
+
+		line, err = tp.readLine(t, 5*time.Second)
+		if err != nil {
+			t.Fatalf("failed to read update ack after icon error: %v", err)
+		}
+		var updateAck ipc.AckMsg
+		if err := json.Unmarshal([]byte(line), &updateAck); err != nil {
+			t.Fatalf("failed to parse update ack %q: %v", line, err)
+		}
+		if updateAck.Type != ipc.TypeAck || updateAck.Ref != ipc.TypeUpdate || updateAck.ID != "item1" {
+			t.Errorf("unexpected update ack after icon error: %+v", updateAck)
+		}
+
 		tp.writeLine(t, `{"type":"shutdown"}`)
 		exitCode := tp.waitExit(t, 5*time.Second)
 		if exitCode != 0 {
@@ -571,6 +669,19 @@ func TestIntegration_IconSoftDegradation(t *testing.T) {
 		var ready ipc.ReadyMsg
 		if err := json.Unmarshal([]byte(line), &ready); err != nil || ready.Type != ipc.TypeReady {
 			t.Fatalf("unexpected ready message: %s", line)
+		}
+
+		// 空图标文件：ready 之后同样上报非致命 RESOURCE_NOT_FOUND
+		line, err = tp.readLine(t, 5*time.Second)
+		if err != nil {
+			t.Fatalf("failed to read icon error message: %v", err)
+		}
+		var iconErr ipc.ErrorMsg
+		if err := json.Unmarshal([]byte(line), &iconErr); err != nil {
+			t.Fatalf("failed to parse icon error json %q: %v", line, err)
+		}
+		if iconErr.Code != ipc.ErrCodeResourceNotFound || iconErr.Fatal {
+			t.Errorf("expected non-fatal RESOURCE_NOT_FOUND, got %+v", iconErr)
 		}
 
 		tp.writeLine(t, `{"type":"shutdown"}`)
@@ -798,6 +909,180 @@ func TestIntegration_IconSoftDegradation(t *testing.T) {
 	})
 }
 
+// TestIntegration_PlatformSpecificIconBehavior 固化 iconDark / template 的跨平台语义：
+// template 仅 darwin 生效、iconDark 仅 windows 生效；在不受支持的平台上对应配置项
+// 必须被完全忽略——不读取文件、不产生 stderr 警告、不上报 RESOURCE_NOT_FOUND，
+// 也不改变 ready 之后的消息序列。
+//
+// 断言手段说明：writer 为单 FIFO channel，ready 与图标错误在 stdin reader 启动前
+// 已同步入队，因此「ready 之后下一条消息是 notify ack」即可证明期间没有任何错误消息。
+func TestIntegration_PlatformSpecificIconBehavior(t *testing.T) {
+	// 非 windows 平台：iconDark 即使指向不存在的文件也必须被完全忽略
+	t.Run("icon_dark_ignored_on_non_windows", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("iconDark is only loaded on windows")
+		}
+
+		missingDarkIcon := filepath.Join(t.TempDir(), "missing_dark_icon.png")
+		cfgData := fmt.Sprintf(`{
+  "icon": "icons/icon.png",
+  "iconDark": %q,
+  "tooltip": "Dark Icon Ignored Test",
+  "menu": [{"id": "item1", "text": "Item 1"}]
+}`, missingDarkIcon)
+
+		cfgFile := createTempConfigFile(t, cfgData)
+		tp := startTestHost(t, "--config", cfgFile)
+
+		line, err := tp.readLine(t, 5*time.Second)
+		if err != nil {
+			t.Fatalf("failed to read ready message: %v", err)
+		}
+		var ready ipc.ReadyMsg
+		if err := json.Unmarshal([]byte(line), &ready); err != nil || ready.Type != ipc.TypeReady {
+			t.Fatalf("unexpected ready message: %s", line)
+		}
+
+		// ready 之后第一条消息必须是 notify ack：若宿主读取过 iconDark，
+		// RESOURCE_NOT_FOUND 会先于该 ack 到达
+		notifyBytes, _ := json.Marshal(ipc.NotifyMsg{
+			Type:    ipc.TypeNotify,
+			ID:      "dark-ignored-notif",
+			Title:   "Dark Ignored",
+			Body:    "notify right after ready",
+			Urgency: "normal",
+		})
+		tp.writeLine(t, string(notifyBytes))
+
+		line, err = tp.readLine(t, 5*time.Second)
+		if err != nil {
+			t.Fatalf("failed to read notify ack: %v", err)
+		}
+		var ack ipc.AckMsg
+		if err := json.Unmarshal([]byte(line), &ack); err != nil {
+			t.Fatalf("failed to parse message %q: %v", line, err)
+		}
+		if ack.Type != ipc.TypeAck || ack.Ref != ipc.TypeNotify || ack.ID != "dark-ignored-notif" {
+			t.Errorf("expected notify ack immediately after ready (no icon error in between), got %+v", ack)
+		}
+
+		tp.writeLine(t, `{"type":"shutdown"}`)
+		exitCode := tp.waitExit(t, 5*time.Second)
+		if exitCode != 0 {
+			t.Errorf("expected exit code 0, got %d, stderr: %s", exitCode, tp.stderr.String())
+		}
+
+		if stderrStr := tp.stderr.String(); strings.Contains(stderrStr, "dark tray icon") {
+			t.Errorf("iconDark must be fully ignored on %s, got dark tray icon warning in stderr: %s", runtime.GOOS, stderrStr)
+		}
+	})
+
+	// windows 平台：iconDark 指向不存在的文件时，ready 之后应上报非致命 RESOURCE_NOT_FOUND
+	t.Run("icon_dark_reported_on_windows", func(t *testing.T) {
+		if runtime.GOOS != "windows" {
+			t.Skip("iconDark is only loaded on windows")
+		}
+
+		missingDarkIcon := filepath.Join(t.TempDir(), "missing_dark_icon.png")
+		cfgData := fmt.Sprintf(`{
+  "icon": "icons/icon.png",
+  "iconDark": %q,
+  "tooltip": "Dark Icon Reported Test",
+  "menu": [{"id": "item1", "text": "Item 1"}]
+}`, missingDarkIcon)
+
+		cfgFile := createTempConfigFile(t, cfgData)
+		tp := startTestHost(t, "--config", cfgFile)
+
+		line, err := tp.readLine(t, 5*time.Second)
+		if err != nil {
+			t.Fatalf("failed to read ready message: %v", err)
+		}
+		var ready ipc.ReadyMsg
+		if err := json.Unmarshal([]byte(line), &ready); err != nil || ready.Type != ipc.TypeReady {
+			t.Fatalf("unexpected ready message: %s", line)
+		}
+
+		line, err = tp.readLine(t, 5*time.Second)
+		if err != nil {
+			t.Fatalf("failed to read dark icon error message: %v", err)
+		}
+		var iconErr ipc.ErrorMsg
+		if err := json.Unmarshal([]byte(line), &iconErr); err != nil {
+			t.Fatalf("failed to parse icon error json %q: %v", line, err)
+		}
+		if iconErr.Code != ipc.ErrCodeResourceNotFound || iconErr.Fatal {
+			t.Errorf("expected non-fatal RESOURCE_NOT_FOUND for missing iconDark, got %+v", iconErr)
+		}
+
+		tp.writeLine(t, `{"type":"shutdown"}`)
+		exitCode := tp.waitExit(t, 5*time.Second)
+		if exitCode != 0 {
+			t.Errorf("expected exit code 0, got %d, stderr: %s", exitCode, tp.stderr.String())
+		}
+
+		if stderrStr := tp.stderr.String(); !strings.Contains(stderrStr, "dark tray icon") {
+			t.Errorf("expected dark tray icon warning in stderr, got: %s", stderrStr)
+		}
+	})
+
+	// template: true + 有效图标在非 darwin 平台必须等价于未设置 template：
+	// 走普通 SetIcon 路径，不产生任何错误消息、不改变消息序列。
+	// （在 darwin 上该用例走 SetTemplateIcon 分支，可观察契约相同，一并运行。）
+	t.Run("template_true_no_error_messages", func(t *testing.T) {
+		cfgData := `{
+  "icon": "icons/icon.png",
+  "template": true,
+  "tooltip": "Template Noop Test",
+  "menu": [{"id": "item1", "text": "Item 1"}]
+}`
+		cfgFile := createTempConfigFile(t, cfgData)
+		tp := startTestHost(t, "--config", cfgFile)
+
+		line, err := tp.readLine(t, 5*time.Second)
+		if err != nil {
+			t.Fatalf("failed to read ready message: %v", err)
+		}
+		var ready ipc.ReadyMsg
+		if err := json.Unmarshal([]byte(line), &ready); err != nil || ready.Type != ipc.TypeReady {
+			t.Fatalf("unexpected ready message: %s", line)
+		}
+
+		// ready 之后第一条消息必须是 notify ack：template 标志不得引入任何错误消息
+		notifyBytes, _ := json.Marshal(ipc.NotifyMsg{
+			Type:    ipc.TypeNotify,
+			ID:      "template-notif",
+			Title:   "Template",
+			Body:    "notify right after ready",
+			Urgency: "normal",
+		})
+		tp.writeLine(t, string(notifyBytes))
+
+		line, err = tp.readLine(t, 5*time.Second)
+		if err != nil {
+			t.Fatalf("failed to read notify ack: %v", err)
+		}
+		var ack ipc.AckMsg
+		if err := json.Unmarshal([]byte(line), &ack); err != nil {
+			t.Fatalf("failed to parse message %q: %v", line, err)
+		}
+		if ack.Type != ipc.TypeAck || ack.Ref != ipc.TypeNotify || ack.ID != "template-notif" {
+			t.Errorf("expected notify ack immediately after ready (template must not introduce errors), got %+v", ack)
+		}
+
+		tp.writeLine(t, `{"type":"shutdown"}`)
+		exitCode := tp.waitExit(t, 5*time.Second)
+		if exitCode != 0 {
+			t.Errorf("expected exit code 0, got %d, stderr: %s", exitCode, tp.stderr.String())
+		}
+
+		stderrStr := tp.stderr.String()
+		if strings.Contains(stderrStr, "warning: failed to read") || strings.Contains(stderrStr, "is empty") {
+			t.Errorf("template:true with a valid icon must not produce icon warnings, got: %s", stderrStr)
+		}
+	})
+}
+
 func TestIntegration_PendingNotifyDrainOnShutdown(t *testing.T) {
 	cfgFile := createTempConfigFile(t, validConfigJSON)
 	tp := startTestHost(t, "--config", cfgFile)
@@ -925,4 +1210,3 @@ func TestIntegration_PendingNotifyDrainOnStdinEOF(t *testing.T) {
 		t.Errorf("expected exit code 0, got %d, stderr: %s", exitCode, tp.stderr.String())
 	}
 }
-

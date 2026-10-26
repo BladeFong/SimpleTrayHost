@@ -57,7 +57,9 @@ simple-tray-host/
 │   ├── common/               # 跨平台通用配置与图标
 │   │   ├── config.json       # 托盘菜单结构定义
 │   │   ├── config.schema.json# JSON Schema 验证规范
-│   │   └── icon.png          # 通用托盘图标
+│   │   ├── icon.png          # 通用托盘图标（明色主题）
+│   │   ├── icon-dark.png     # Windows 暗色主题变体（可选）
+│   │   └── i18n/             # 多语言资源目录（可选，<BCP47>.json 每语言一文件）
 │   └── <platform>/           # 平台特定格式图标（如 windows/、darwin/、linux/）
 ├── bin/                      # 本地编译产物目录
 └── docs/                     # 架构设计与详细协议规范
@@ -165,6 +167,47 @@ fi
 
 > 完整 JSON 校验规则参见 [`resources/common/config.schema.json`](resources/common/config.schema.json)。
 
+### 图标格式与明暗主题适配
+
+| 字段 | 说明 |
+| :--- | :--- |
+| `icon` | 必填。**仅支持 PNG**（ICO 不可用），建议提供 ≥64×64 高清源图，Windows/macOS 会自动降采样适配高分屏。 |
+| `iconDark` | 可选。Windows 暗色主题变体，设置后系统主题切换时自动切换图标；其他平台忽略。 |
+| `template` | 可选布尔。声明素材为单色模板风格：macOS 上宿主将其作为模板图应用，系统自动按菜单栏明暗渲染，**一张图同时适配明暗两套主题**；其他平台无行为差异。 |
+
+推荐做法：将 `icon` 设计为黑色单色字形（透明背景）、`iconDark` 为同一字形的白色版本——此时 macOS 仅凭 `icon` + `"template": true` 即可双主题自适应，Windows 使用两张图自动切换，Linux 使用 `icon`，两个文件覆盖全部平台。图标文件缺失或为空时宿主不阻塞启动，在 `ready` 之后上报非致命 `RESOURCE_NOT_FOUND` 错误并在 stderr 记录警告。
+
+### 多语言（i18n）启动期文案解析
+
+托盘菜单与 tooltip 默认跟随系统语言展示，适用于有应用内语言设置需要显式覆盖的场景。在 `config.json` 顶层新增 `i18n` 块即可启用：
+
+```json
+{
+  "icon": "icon.png",
+  "i18n": {
+    "dir": "i18n",
+    "default": "en-US"
+  },
+  "tooltip": "Simple Tray Host",
+  "menu": [
+    { "text": "打开控制台", "url": "http://127.0.0.1:8080" },
+    { "text": null },
+    { "id": "exit-app", "text": "退出应用" }
+  ]
+}
+```
+
+启用规则：
+
+- **key 约定**：启用后菜单项 `text` 与顶层 `tooltip` 的值视为翻译 key，到选中语言的资源文件中查表替换；`update` 消息由父进程下发最终文案，不参与 i18n 解析。
+- **资源目录**：`i18n.dir`（缺省 `"i18n"`）指定多语言资源目录，相对路径基于配置文件所在目录寻址；每语言一个 `<BCP47>.json` 文件（如 `zh-CN.json`、`en-US.json`），内容为扁平的 key → 文案 map。
+- **语言决策优先级**：`--locale <tag>` 启动参数 > config `i18n.locale` 显式指定 > 系统语言自动探测。未配置 `i18n` 块时全部内联文本直用，行为与既往完全一致（向后兼容）。
+- **回退链**：选中 locale 精确匹配 → 仅语言主标签匹配（如 `zh-CN` 缺文件时取目录中 `zh-*` 任一）→ 默认 locale（`i18n.default`）→ 原文兜底（key 查不到就用 text 原值，未翻译项不会显示异常）。
+- **系统语言探测（纯 Go 零 CGO）**：Linux 读 `LC_ALL` / `LC_MESSAGES` / `LANG`；Windows 调用 `GetUserPreferredUILanguages`；macOS 读取全局 `AppleLocale`。探测失败静默回退默认 locale。
+- **软降级**：资源目录缺失或全部不可用时宿主照常启动并使用配置原文，仅在 stderr 记录警告。
+
+`resources/common/i18n/` 内置 zh-CN、zh-TW、en-US、ja-JP 四份示例资源，与示例 `config.json` 的菜单项一一对应，可直接作为业务侧多语言资源的模板。
+
 ---
 
 ## 编译打包与单入口组装流水线
@@ -203,6 +246,7 @@ GOOS=darwin GOARCH=amd64 go build -o bin/simple-tray-host ./host
 1. **后台静默拉起**：父进程在启动子进程时，Windows 平台设置 `CREATE_NO_WINDOW`（或无控制台窗口标志），避免弹出黑色命令行窗口。
 2. **握手等待**：启动后等待读取宿主 stdout 的首行 `ready` 握手消息（包含宿主 PID 与协议版本）。
 3. **同生共死**：保持 `stdin` 管道开启；若父进程退出，关闭 `stdin` 管道即可触发宿主毫秒级优雅退出。
+4. **语言跟随（可选）**：若业务存在应用内语言设置，可在拉起时附加 `--locale <tag>`（如 `--locale zh-TW`）显式指定托盘菜单语言，优先级高于 config 与系统探测（详见 i18n 章节）。
 
 ### Kotlin (Compose Multiplatform / JVM) 示例
 

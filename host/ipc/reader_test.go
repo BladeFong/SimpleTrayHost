@@ -904,11 +904,222 @@ func TestReader_PipeErrors(t *testing.T) {
 	})
 }
 
+func TestReader_SetLocale_IDValidation(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+	}{
+		{
+			name: "missing id field",
+			line: `{"type":"setLocale","locale":"zh-CN"}` + "\n",
+		},
+		{
+			name: "empty id field",
+			line: `{"type":"setLocale","id":"","locale":"zh-CN"}` + "\n",
+		},
+		{
+			name: "whitespace id field",
+			line: `{"type":"setLocale","id":"  \t ","locale":"zh-CN"}` + "\n",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var setLocaleCalled bool
+			var errorsReceived []ipc.ErrorMsg
+
+			r := ipc.NewReader(
+				strings.NewReader(tc.line),
+				nil,
+				nil,
+				nil,
+				func(err ipc.ErrorMsg) { errorsReceived = append(errorsReceived, err) },
+			)
+			r.SetOnSetLocale(func(msg ipc.SetLocaleMsg) { setLocaleCalled = true })
+
+			if err := r.Listen(); err != nil {
+				t.Fatalf("Listen returned error: %v", err)
+			}
+
+			if setLocaleCalled {
+				t.Errorf("onSetLocale should not be called when ID is empty or missing")
+			}
+			if len(errorsReceived) != 1 {
+				t.Fatalf("expected 1 error, got %d: %+v", len(errorsReceived), errorsReceived)
+			}
+			if errorsReceived[0].Code != ipc.ErrCodeInvalidJSON {
+				t.Errorf("expected ErrCodeInvalidJSON, got %s", errorsReceived[0].Code)
+			}
+			if !strings.Contains(errorsReceived[0].Message, "setLocale message id is required") {
+				t.Errorf("unexpected error message: %s", errorsReceived[0].Message)
+			}
+			if errorsReceived[0].Fatal {
+				t.Errorf("expected non-fatal error")
+			}
+		})
+	}
+}
+
+func TestReader_SetLocale_LocaleValidation(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+	}{
+		{
+			name: "missing locale field",
+			line: `{"type":"setLocale","id":"sl-1"}` + "\n",
+		},
+		{
+			name: "empty locale field",
+			line: `{"type":"setLocale","id":"sl-1","locale":""}` + "\n",
+		},
+		{
+			name: "whitespace locale field",
+			line: `{"type":"setLocale","id":"sl-1","locale":"   \t "}` + "\n",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var setLocaleCalled bool
+			var errorsReceived []ipc.ErrorMsg
+
+			r := ipc.NewReader(
+				strings.NewReader(tc.line),
+				nil,
+				nil,
+				nil,
+				func(err ipc.ErrorMsg) { errorsReceived = append(errorsReceived, err) },
+			)
+			r.SetOnSetLocale(func(msg ipc.SetLocaleMsg) { setLocaleCalled = true })
+
+			if err := r.Listen(); err != nil {
+				t.Fatalf("Listen returned error: %v", err)
+			}
+
+			if setLocaleCalled {
+				t.Errorf("onSetLocale should not be called when locale is empty or missing")
+			}
+			if len(errorsReceived) != 1 {
+				t.Fatalf("expected 1 error, got %d: %+v", len(errorsReceived), errorsReceived)
+			}
+			if errorsReceived[0].Code != ipc.ErrCodeInvalidJSON {
+				t.Errorf("expected ErrCodeInvalidJSON, got %s", errorsReceived[0].Code)
+			}
+			if !strings.Contains(errorsReceived[0].Message, "setLocale message locale is required") {
+				t.Errorf("unexpected error message: %s", errorsReceived[0].Message)
+			}
+			if errorsReceived[0].Fatal {
+				t.Errorf("expected non-fatal error")
+			}
+		})
+	}
+}
+
+func TestReader_SetLocale_InvalidPayload(t *testing.T) {
+	// locale 字段类型错误（字符串字段收到对象）等 payload 级非法 JSON
+	input := `{"type":"setLocale","id":"sl-1","locale":{"raw":"not-a-string"}}` + "\n" +
+		`{"type":"setLocale","id":"sl-2","locale":"zh-CN"}` + "\n" +
+		`{"type":"shutdown"}` + "\n"
+
+	var received []ipc.SetLocaleMsg
+	var shutdownCalled bool
+	var errorsReceived []ipc.ErrorMsg
+
+	r := ipc.NewReader(
+		strings.NewReader(input),
+		nil,
+		nil,
+		func() { shutdownCalled = true },
+		func(err ipc.ErrorMsg) { errorsReceived = append(errorsReceived, err) },
+	)
+	r.SetOnSetLocale(func(msg ipc.SetLocaleMsg) { received = append(received, msg) })
+
+	if err := r.Listen(); err != nil {
+		t.Fatalf("Listen returned error: %v", err)
+	}
+
+	if len(errorsReceived) != 1 {
+		t.Fatalf("expected 1 error, got %d: %+v", len(errorsReceived), errorsReceived)
+	}
+	if errorsReceived[0].Code != ipc.ErrCodeInvalidJSON {
+		t.Errorf("expected ErrCodeInvalidJSON, got %s", errorsReceived[0].Code)
+	}
+	if !strings.Contains(errorsReceived[0].Message, "invalid setLocale message") {
+		t.Errorf("unexpected error message: %s", errorsReceived[0].Message)
+	}
+	if len(received) != 1 || received[0].ID != "sl-2" || received[0].Locale != "zh-CN" {
+		t.Errorf("expected valid setLocale after invalid payload to be dispatched, got %+v", received)
+	}
+	if !shutdownCalled {
+		t.Errorf("expected subsequent shutdown to be processed")
+	}
+}
+
+func TestReader_SetLocale_NormalDispatch(t *testing.T) {
+	input := `{"type":"setLocale","id":"sl-ok-1","locale":"zh-CN"}` + "\n" +
+		`{"type":"setLocale","id":"sl-ok-2","locale":"en_US.UTF-8"}` + "\n" +
+		`{"type":"shutdown"}` + "\n"
+
+	var received []ipc.SetLocaleMsg
+	var shutdownCalled bool
+	var errorsReceived []ipc.ErrorMsg
+
+	r := ipc.NewReader(
+		strings.NewReader(input),
+		nil,
+		nil,
+		func() { shutdownCalled = true },
+		func(err ipc.ErrorMsg) { errorsReceived = append(errorsReceived, err) },
+	)
+	r.SetOnSetLocale(func(msg ipc.SetLocaleMsg) { received = append(received, msg) })
+
+	if err := r.Listen(); err != nil {
+		t.Fatalf("Listen returned error: %v", err)
+	}
+
+	if len(errorsReceived) != 0 {
+		t.Errorf("expected 0 errors, got: %+v", errorsReceived)
+	}
+	if len(received) != 2 {
+		t.Fatalf("expected 2 setLocale messages, got %d", len(received))
+	}
+	if received[0].Type != ipc.TypeSetLocale || received[0].ID != "sl-ok-1" || received[0].Locale != "zh-CN" {
+		t.Errorf("unexpected first SetLocaleMsg: %+v", received[0])
+	}
+	if received[1].ID != "sl-ok-2" || received[1].Locale != "en_US.UTF-8" {
+		t.Errorf("unexpected second SetLocaleMsg: %+v", received[1])
+	}
+	if !shutdownCalled {
+		t.Errorf("expected shutdown to be called")
+	}
+}
+
+func TestReader_SetLocale_UnderscoreSeparatorPassedThrough(t *testing.T) {
+	// reader 层不做标签归一化（zh_CN 原样透传），归一化是宿主 main/i18n 层职责
+	input := `{"type":"setLocale","id":"sl-sep","locale":"zh_CN.UTF-8"}`
+	var received *ipc.SetLocaleMsg
+
+	r := ipc.NewReader(strings.NewReader(input), nil, nil, nil, nil)
+	r.SetOnSetLocale(func(msg ipc.SetLocaleMsg) { received = &msg })
+
+	if err := r.Listen(); err != nil {
+		t.Fatalf("Listen returned error: %v", err)
+	}
+	if received == nil {
+		t.Fatalf("expected onSetLocale to be called")
+	}
+	if received.Locale != "zh_CN.UTF-8" {
+		t.Errorf("reader must pass locale through unnormalized, got %q", received.Locale)
+	}
+}
+
 func TestReader_NilCallbacks(t *testing.T) {
 	// Reader should not panic on any incoming message or error when callbacks are nil
 	inputs := []string{
 		`{"type":"notify","id":"1","title":"t","body":"b"}` + "\n",
 		`{"type":"update","id":"u1","text":"New Text"}` + "\n",
+		`{"type":"setLocale","id":"sl-1","locale":"zh-CN"}` + "\n",
 		`{"type":"shutdown"}` + "\n",
 		`{bad json` + "\n",
 		`{"type":"unknown"}` + "\n",

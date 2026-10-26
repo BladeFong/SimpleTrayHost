@@ -1,5 +1,34 @@
 # 项目总体进度日志 (Progress Log)
 
+### 2026-10-25 — setLocale 运行期语言热切换落地（协议 v2）（plan-then-delegate T3：F→R→V 全流程）
+
+- IPC 协议升级 v2（`host/ipc/protocol.go`）：`ready.protocol` 1→2；新增 `setLocale` 消息（`type/id/locale` 必填）与成功 `ack(ref=setLocale)` 回执；`docs/ipc-protocol.md` 消息节/错误表/时序图、`docs/generation-prompt.md` 协议规范、`CHANGELOG.md`（注明 bindings 尚不存在、未来绑定须按 v2 实现）按 AGENTS.md 变更清单五项同步。
+- 内存重解析引擎（`host/i18n/resolver.go` 新增）：`Resolver` 启动期一次性加载 i18n 资源并保留原始 config 树，`Switch(locale)` 显式 locale 内存重解析（零磁盘 IO，三态错误 `ErrNoI18nBlock`/`ErrInvalidLocaleTag`/`ErrLocaleUnavailable`）；`ResolveConfig` 收敛为薄封装，T2 钉死契约（含无 i18n 块同指针透传）逐字保持。
+- 热切换装配与并发安全（`host/main.go`）：`trayState`（互斥保护的 engine/locale）原子换引擎——setLocale 五步语义：非法标签→非致命 `INVALID_JSON` / 同 locale 重复与未启用 i18n→no-op+ack / 资源不可用→非致命 `RESOURCE_NOT_FOUND` 保持原菜单 / 成功→重解析→新引擎 Build→`SetTooltip`+`SetMenu` 原生替换→swap→ack；点击回调提取为共享闭包，`update` 经 state 路由当前引擎（菜单 ID 语言无关，切换后按 ID 继续命中）；`demo.go` 连带对齐（真实 protocol 打印 + setLocale handler 协议对齐）。
+- 平台限制精确文档化（审查闭环产出）：原生 `SetMenu`/`SetTooltip` 在 gogpu/systray v0.3.0 上非 Windows/darwin 主线程安全（windows：右键菜单模态展开期 DestroyMenu 竞态窗口；darwin：`SendPtr` 直接 `objc_msgSend` 违反 AppKit 主线程约束；linux 经 dbusmenu `LayoutUpdated` 完全安全）；Go 层引擎交换原子性成立不受影响；宿主无法自建主线程泵，完整修复待上游库增强——main.go 注释、协议文档「语言热切换原子性」、CHANGELOG「已知限制」三处同口径降级表述。
+- 切换后状态契约（写入协议文档）：重建以「原始 config + i18n 资源」为唯一事实源，此前 `update` 设置的动态属性（文本/勾选/禁用）不跨切换保留，父进程 ack 后按需重推。
+- 测试加固（`host/ipc/reader_test.go`、`host/i18n/resolver_test.go`、`host/i18n_integration_test.go` 等）：reader 层 setLocale 五组路径单测；Resolver 三态错误与往返切换不叠加解析单测；真实二进制集成固化五步语义（含失败后原菜单 update 仍命中、成功后新菜单 update 命中）；测试 harness stderr 互斥修复（`syncBuffer`）消除 -race 数据竞态；协议断言改用 `ProtocolVersion` 常量。
+- 质量保证与审查闭环：R3 首轮不通过（否决项为原生层库线程安全缺口），返工采纳「文档化平台限制」处置后复审通过；V3 结论通过（214 pass / 0 fail / 1 skip 平台门控），`-race` 下 ipc/i18n/根包集成零竞态，业务代码零改动。
+
+### 2026-10-25 — i18n 启动期语言解析落地：跟随系统语言 + --locale 覆盖（plan-then-delegate T2：F→R→V 全流程）
+
+- i18n 核心包（`host/i18n/` 新增）：`NormalizeTag`（POSIX codeset/modifier 剥离、`zh_CN.UTF-8`→`zh-CN`、C/POSIX 视为失败、script/region 规范大写而变体/扩展/私有小写）、`Catalog`/`LoadCatalog`（启动期一次性加载约定目录 `resources/common/i18n/<BCP47>.json`，单文件损坏跳过报 `PartialLoadError`）、`Translator` 完整回退链（选中精确→选中主标签（确定性：前缀重合降序+字典序）→默认精确→默认主标签→原文兜底）。
+- 跨平台系统语言探测（纯 Go 零 CGO）：Linux `LC_ALL`>`LC_MESSAGES`>`LANG`；Windows `GetUserPreferredUILanguages(MUI_LANGUAGE_NAME)`（x/sys v0.47.0 未导出 `GetUserDefaultLocaleName`，替代 API 语义更强）；macOS exec `defaults read -g AppleLocale` 失败回退环境变量；未适配平台兜底存根。
+- 语言决策与文案定稿（`host/i18n/resolve.go`）：`DecideLocale` 优先级 `--locale` > config `i18n.locale` > 自动探测（惰性触发）；`ResolveConfig` 在 `MenuEngine.Build()` 前产出定稿深拷贝（Text/Checked 指针逐项重分配、子菜单递归无漏层），未配 i18n 块时原指针透传零行为差异，目录缺失/全损坏软降级原文+stderr 告警。
+- 配置与接线（`host/config/config.go`、`host/main.go`）：`I18n{dir,locale,default}` 配置块（omitempty 向后兼容）；`--locale` 启动参数。
+- 示例资源与文档：`resources/common/i18n/` 四语言文件（zh-CN/zh-TW/en-US/ja-JP，8 key 与示例 config 对齐）；示例 config 演示 i18n 块；schema 扩展（additionalProperties: false 下新增 property）；README 新增「多语言（i18n）启动期文案解析」章节；CHANGELOG 追加（协议消息集未动）。
+- 测试加固（`host/i18n/*_test.go` 新增 14 个顶层测试函数、67 pass 点）：NormalizeTag 27 例矩阵、回退链 10 场景（含 50 次重复调用防 map 随机性）、LoadCatalog 6 场景、cloneConfig 指针级深拷贝隔离、DecideLocale 优先级 8 场景、软降级三态、F 返工点（私有段小写/全损坏告警文案/errors.As）全覆盖；集成侧 `--locale` 命中、缺失目录软降级、全损坏告警三用例。
+- 质量保证与审查闭环：R2 通过（零否决项；逐项核实零 CGO、向后兼容、深拷贝、回退链确定性、接线位置、四语言 key 对齐）；R2 三条机械建议项由 F 当场修复并经 V2 测试覆盖核验；V2 结论通过（159 pass / 0 fail / 1 skip 平台门控）。
+
+### 2026-10-25 — 托盘图标明暗主题适配与资源错误上报闭环（plan-then-delegate T1：F→R→V 全流程）
+
+- 配置 schema 扩展（`host/config/config.go`, `resources/common/config.schema.json`）：新增可选字段 `iconDark`（Windows 暗色主题托盘图标变体，`SetDarkModeIcon` 随 `WM_SETTINGCHANGE` 自动切换）与 `template`（单色模板图声明，macOS 上经 `SetTemplateIcon` 由系统按菜单栏明暗自动渲染，一张图适配双主题）；`icon` 描述修正为 PNG-only（`CreateIconFromResourceEx` 仅接受裸 PNG，原 ICO 表述失实）并建议 ≥64×64 高清源图适配高分屏。
+- 宿主图标加载重构（`host/main.go`）：抽出 `resolveIconPath`（相对路径基于 config 目录寻址）与 `loadIconBytes`（读取 + 空文件检查 + stderr 警告，错误 `%w` 包装）帮助函数；平台声明式分发——`iconDark` 仅 Windows 读取校验，`template` 仅 darwin 改走模板图路径，其余平台行为不变。
+- 资源错误上报时序契约：图标文件缺失/为空时，在 `ready` 之后上报非致命 `RESOURCE_NOT_FOUND`（`ready` 恒为 stdout 首条消息），同步更新 `docs/ipc-protocol.md` 错误表适用范围与时序说明。
+- 示例资源与文档：新增 `resources/common/icon-dark.png`（原蓝色 glyph 白色变体）；示例配置演示 `iconDark`；README 新增「图标格式与明暗主题适配」章节（双文件覆盖三平台推荐做法）；新建 `CHANGELOG.md`（注明协议消息集未变、版本维持 1、绑定无需同步）。
+- 测试加固（`host/integration_test.go`, `host/config/config_test.go`）：`createTempConfigFile` 随配置自动生成真实 PNG，修复 FullFlow/IPCErrors 等 4 用例 fixture 引用 `icons/icon.png` 而文件不存在的隐性依赖；`missing_icon_file`/`empty_icon_file` 新增 ready 后错误消息断言并扩展「错误后 notify/update ack 正常」回归；新增 `icon_dark_ignored_on_non_windows`（非 Windows 忽略 iconDark，镜像用例 `icon_dark_reported_on_windows` 由 CI 生效）与 `template_true_no_error_messages` 跨平台语义固化用例。
+- 质量保证与审查闭环：审查代理 R1 通过（零否决项；逐行核对 ready 时序、库 v0.3.0 平台行为、fixture 无耦合、`CGO_ENABLED=0` 三平台构建）；测试代理 V1 通过（新增/受影响用例 9 pass / 1 skip / 0 fail）；R1 两条机械建议项（错误包装 `%w`、CHANGELOG 风格声明）当场修复落痕，三条测试建议全部由 V1 落地，台账无悬空项。
+
 ### 2026-10-19 — 基于审查加固相对路径图标寻址、属性更新类型隔离与协议参数边界
 
 - 相对路径图标基于配置文件目录寻址（`host/main.go`）：当 `cfg.Icon` 为相对路径时，优先探测相对于配置文件所在目录（`filepath.Join(filepath.Dir(configPath), cfg.Icon)`）；若存在则使用该路径，若不存在回退为相对当前工作目录解析，严格对齐 `config.schema.json` 契约。

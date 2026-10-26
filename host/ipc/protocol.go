@@ -7,8 +7,10 @@ type MessageType = string
 type OutgoingMessage = any
 
 const (
-	// ProtocolVersion is the fixed protocol version (1) supported by this host.
-	ProtocolVersion = 1
+	// ProtocolVersion is the fixed protocol version (2) supported by this host.
+	// v2 新增父进程 → 宿主的 setLocale 运行期语言切换消息（详见 docs/ipc-protocol.md）；
+	// v1 父进程与 v2 宿主完全兼容（宿主仅新增消息，既有消息语义不变）。
+	ProtocolVersion = 2
 
 	// MaxLineLength is the maximum allowed byte length for a single IPC line frame (64KB).
 	MaxLineLength = 64 * 1024
@@ -19,13 +21,14 @@ const (
 
 // Message type constants for IPC messages.
 const (
-	TypeReady    MessageType = "ready"
-	TypeClick    MessageType = "click"
-	TypeNotify   MessageType = "notify"
-	TypeUpdate   MessageType = "update"
-	TypeAck      MessageType = "ack"
-	TypeShutdown MessageType = "shutdown"
-	TypeError    MessageType = "error"
+	TypeReady     MessageType = "ready"
+	TypeClick     MessageType = "click"
+	TypeNotify    MessageType = "notify"
+	TypeUpdate    MessageType = "update"
+	TypeSetLocale MessageType = "setLocale"
+	TypeAck       MessageType = "ack"
+	TypeShutdown  MessageType = "shutdown"
+	TypeError     MessageType = "error"
 )
 
 // Standard error code constants.
@@ -60,6 +63,15 @@ type UpdateMsg struct {
 	Text     *string `json:"text,omitempty"`
 	Checked  *bool   `json:"checked,omitempty"`
 	Disabled *bool   `json:"disabled,omitempty"`
+}
+
+// SetLocaleMsg is sent by the parent process to switch the tray UI language at
+// runtime. The host re-resolves i18n texts with the requested locale and atomically
+// replaces the native menu and tooltip; the process keeps running either way.
+type SetLocaleMsg struct {
+	Type   string `json:"type"`
+	ID     string `json:"id"`
+	Locale string `json:"locale"`
 }
 
 // NotifyMsg is sent by the parent process to request a native system notification.
@@ -98,7 +110,7 @@ type rawEnvelope struct {
 	Type string `json:"type"`
 }
 
-// NewReadyMsg creates a new ReadyMsg with fixed protocol version 1.
+// NewReadyMsg creates a new ReadyMsg with the current protocol version (2).
 func NewReadyMsg(pid int) ReadyMsg {
 	return ReadyMsg{
 		Type:     TypeReady,
@@ -132,6 +144,15 @@ func NewUpdateMsg(id string, text *string, checked *bool, disabled *bool) Update
 		Text:     text,
 		Checked:  checked,
 		Disabled: disabled,
+	}
+}
+
+// NewSetLocaleMsg creates a new SetLocaleMsg requesting a runtime locale switch.
+func NewSetLocaleMsg(id, locale string) SetLocaleMsg {
+	return SetLocaleMsg{
+		Type:   TypeSetLocale,
+		ID:     id,
+		Locale: locale,
 	}
 }
 

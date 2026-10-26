@@ -26,6 +26,13 @@ func TestLoadConfig_ValidFile(t *testing.T) {
 		if info, err := os.Stat(iconPath); err != nil || info.Size() == 0 {
 			t.Errorf("expected icon file %q to exist and be non-empty, err: %v", iconPath, err)
 		}
+		if cfg.IconDark != "icon-dark.png" {
+			t.Errorf("expected IconDark 'icon-dark.png', got %q", cfg.IconDark)
+		}
+		iconDarkPath := filepath.Join("..", "..", "resources", "common", cfg.IconDark)
+		if info, err := os.Stat(iconDarkPath); err != nil || info.Size() == 0 {
+			t.Errorf("expected dark icon file %q to exist and be non-empty, err: %v", iconDarkPath, err)
+		}
 		if cfg.Tooltip == "" {
 			t.Errorf("expected non-empty Tooltip, got empty")
 		}
@@ -40,6 +47,8 @@ func TestLoadConfig_ValidFile(t *testing.T) {
 	validJSON := `{
 		"$schema": "./config.schema.json",
 		"icon": "assets/tray.png",
+		"iconDark": "assets/tray-dark.png",
+		"template": true,
 		"tooltip": "Tray Host Tooltip",
 		"menu": [
 			{"text": "Visit Web", "url": "https://example.com"},
@@ -66,6 +75,12 @@ func TestLoadConfig_ValidFile(t *testing.T) {
 
 	if cfg.Icon != "assets/tray.png" {
 		t.Errorf("expected icon 'assets/tray.png', got %q", cfg.Icon)
+	}
+	if cfg.IconDark != "assets/tray-dark.png" {
+		t.Errorf("expected iconDark 'assets/tray-dark.png', got %q", cfg.IconDark)
+	}
+	if !cfg.Template {
+		t.Errorf("expected template true, got false")
 	}
 	if cfg.Tooltip != "Tray Host Tooltip" {
 		t.Errorf("expected tooltip 'Tray Host Tooltip', got %q", cfg.Tooltip)
@@ -846,4 +861,3 @@ func TestCommonResources_ConfigAndIconValidation(t *testing.T) {
 		t.Errorf("expected decoded image bounds 32x32, got %v", img.Bounds())
 	}
 }
-

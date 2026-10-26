@@ -63,6 +63,15 @@ func TestMessageConstructors(t *testing.T) {
 		t.Errorf("expected Disabled true, got %v", update.Disabled)
 	}
 
+	// SetLocaleMsg（v2 新增）
+	setLocale := ipc.NewSetLocaleMsg("sl-1", "zh-CN")
+	if setLocale.Type != ipc.TypeSetLocale {
+		t.Errorf("expected Type %q, got %q", ipc.TypeSetLocale, setLocale.Type)
+	}
+	if setLocale.ID != "sl-1" || setLocale.Locale != "zh-CN" {
+		t.Errorf("unexpected SetLocaleMsg fields: %+v", setLocale)
+	}
+
 	// AckMsg
 	ack := ipc.NewAckMsg("notify", "notif-001")
 	if ack.Type != ipc.TypeAck {
@@ -125,8 +134,15 @@ func TestMessageConstructors(t *testing.T) {
 }
 
 func TestProtocolConstants(t *testing.T) {
-	if ipc.ProtocolVersion != 1 {
-		t.Errorf("expected ProtocolVersion = 1, got %d", ipc.ProtocolVersion)
+	// 协议版本断言不写死具体数字：具体值以 docs/ipc-protocol.md 与
+	// ipc.ProtocolVersion 常量为单一事实源，此处只做「合法正整数版本号」健全性检查，
+	// 避免每次协议升级都要同步改测试。
+	if ipc.ProtocolVersion < 1 {
+		t.Errorf("expected ProtocolVersion >= 1, got %d", ipc.ProtocolVersion)
+	}
+	// v2 契约锚点：setLocale 为 v2 新增消息类型，常量必须存在且拼写正确。
+	if ipc.TypeSetLocale != "setLocale" {
+		t.Errorf("expected TypeSetLocale = %q, got %q", "setLocale", ipc.TypeSetLocale)
 	}
 	if ipc.MaxLineLength != 64*1024 {
 		t.Errorf("expected MaxLineLength = 65536, got %d", ipc.MaxLineLength)
@@ -137,13 +153,14 @@ func TestProtocolConstants(t *testing.T) {
 
 	// Message Types
 	typeMap := map[string]string{
-		"ready":    ipc.TypeReady,
-		"click":    ipc.TypeClick,
-		"notify":   ipc.TypeNotify,
-		"update":   ipc.TypeUpdate,
-		"ack":      ipc.TypeAck,
-		"shutdown": ipc.TypeShutdown,
-		"error":    ipc.TypeError,
+		"ready":     ipc.TypeReady,
+		"click":     ipc.TypeClick,
+		"notify":    ipc.TypeNotify,
+		"update":    ipc.TypeUpdate,
+		"setLocale": ipc.TypeSetLocale,
+		"ack":       ipc.TypeAck,
+		"shutdown":  ipc.TypeShutdown,
+		"error":     ipc.TypeError,
 	}
 	for expected, actual := range typeMap {
 		if actual != expected {
@@ -180,7 +197,7 @@ func TestSerialization_ReadyMsg(t *testing.T) {
 		t.Fatalf("Unmarshal ReadyMsg failed: %v", err)
 	}
 
-	if parsed.Type != ipc.TypeReady || parsed.PID != 12345 || parsed.Protocol != 1 {
+	if parsed.Type != ipc.TypeReady || parsed.PID != 12345 || parsed.Protocol != ipc.ProtocolVersion {
 		t.Errorf("mismatched parsed ReadyMsg: %+v", parsed)
 	}
 }
@@ -303,6 +320,33 @@ func TestSerialization_UpdateMsg(t *testing.T) {
 			t.Errorf("expected nil optional fields, got %+v", parsed)
 		}
 	})
+}
+
+func TestSerialization_SetLocaleMsg(t *testing.T) {
+	msg := ipc.NewSetLocaleMsg("locale-req-7", "zh_TW.UTF-8")
+	data, err := json.Marshal(msg)
+	if err != nil {
+		t.Fatalf("Marshal SetLocaleMsg failed: %v", err)
+	}
+
+	var parsed ipc.SetLocaleMsg
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		t.Fatalf("Unmarshal SetLocaleMsg failed: %v", err)
+	}
+
+	if parsed.Type != ipc.TypeSetLocale || parsed.ID != "locale-req-7" || parsed.Locale != "zh_TW.UTF-8" {
+		t.Errorf("mismatched parsed SetLocaleMsg: %+v", parsed)
+	}
+
+	// 反序列化父进程原始 JSON 行：字段名必须与协议文档一致（type/id/locale）
+	raw := `{"type":"setLocale","id":"locale-req-8","locale":"en-US"}`
+	var fromRaw ipc.SetLocaleMsg
+	if err := json.Unmarshal([]byte(raw), &fromRaw); err != nil {
+		t.Fatalf("Unmarshal raw setLocale line failed: %v", err)
+	}
+	if fromRaw.Type != ipc.TypeSetLocale || fromRaw.ID != "locale-req-8" || fromRaw.Locale != "en-US" {
+		t.Errorf("mismatched raw SetLocaleMsg: %+v", fromRaw)
+	}
 }
 
 func TestSerialization_AckMsg(t *testing.T) {

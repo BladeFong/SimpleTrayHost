@@ -18,6 +18,7 @@
    - 接收配置更新（`init` / `update` / `patch`）。
    - 发送菜单点击事件（`click`）。
    - 接收父进程主动发起的通知请求（`notify`）。
+   - 接收运行期语言切换请求（`setLocale`，protocol v2 新增）。
 4. 不依赖 JVM、Node.js、Python 或任何语言运行时。
 
 **核心原则**：托盘宿主是一个**语言无关的进程**。任何能启动子进程并通过 stdin/stdout 通信的语言（Kotlin、Rust、Go、Python、Node.js、C#、Swift）都可以使用它。项目本身不绑定任何特定的上层语言生态。
@@ -151,7 +152,7 @@ func main() {
     sendToParent(map[string]interface{}{
         "type":     "ready",
         "pid":      os.Getpid(),
-        "protocol": 1,
+        "protocol": 2,
     })
 
     // 运行托盘事件循环（阻塞）
@@ -182,6 +183,10 @@ func listenStdin(tray *systray.SystemTray) {
             handlePatch(tray, msg)
         case "notify":
             handleNotify(tray, msg)
+        case "setLocale":
+            // protocol v2 新增：运行期语言切换，成功回 ack，
+            // locale 不可用回非致命 RESOURCE_NOT_FOUND（完整规范见 ipc-protocol.md）
+            handleSetLocale(tray, msg)
         case "shutdown":
             tray.Remove()
             os.Exit(0)

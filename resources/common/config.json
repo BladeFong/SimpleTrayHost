@@ -1,6 +1,11 @@
 {
   "$schema": "./config.schema.json",
   "icon": "icon.png",
+  "iconDark": "icon-dark.png",
+  "i18n": {
+    "dir": "i18n",
+    "default": "en-US"
+  },
   "tooltip": "Simple Tray Host",
   "menu": [
     {

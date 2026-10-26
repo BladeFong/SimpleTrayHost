@@ -21,6 +21,7 @@ import (
 	"github.com/gogpu/systray"
 
 	"simple-tray-host/config"
+	"simple-tray-host/i18n"
 	"simple-tray-host/ipc"
 	"simple-tray-host/lifecycle"
 	"simple-tray-host/notify"
@@ -236,6 +237,19 @@ func runDemo() {
 			guard.Exit(0)
 		},
 	)
+	// 与真实宿主 main.go 的 setLocale 语义对齐：先执行协议规则 1 的非法标签检查
+	//（归一化后为空，如 "C"/"POSIX" → 非致命 INVALID_JSON），再走规则 3
+	//（demo 配置未启用 i18n 块 → no-op + ack）
+	reader.SetOnSetLocale(func(msg ipc.SetLocaleMsg) {
+		if i18n.NormalizeTag(msg.Locale) == "" {
+			logDebug(fmt.Sprintf("reader onSetLocale: ID=%s, Locale=%q (invalid tag)", msg.ID, msg.Locale))
+			_ = writer.Send(ipc.NewErrorMsg(ipc.ErrCodeInvalidJSON,
+				fmt.Sprintf("setLocale locale %q is not a valid BCP47 tag", msg.Locale), false))
+			return
+		}
+		logDebug(fmt.Sprintf("reader onSetLocale: ID=%s, Locale=%q (no i18n block, no-op ack)", msg.ID, msg.Locale))
+		_ = writer.Send(ipc.NewAckMsg(ipc.TypeSetLocale, msg.ID))
+	})
 	go func() {
 		logDebug("starting reader.Listen()...")
 		if err := reader.Listen(); err != nil {
@@ -278,14 +292,15 @@ func runMockParent(r io.Reader, w io.Writer) {
 		}
 
 		var raw struct {
-			Type    string `json:"type"`
-			PID     int    `json:"pid,omitempty"`
-			ID      string `json:"id,omitempty"`
-			Ref     string `json:"ref,omitempty"`
-			Checked *bool  `json:"checked,omitempty"`
-			Code    string `json:"code,omitempty"`
-			Message string `json:"message,omitempty"`
-			Fatal   bool   `json:"fatal,omitempty"`
+			Type     string `json:"type"`
+			PID      int    `json:"pid,omitempty"`
+			Protocol int    `json:"protocol,omitempty"`
+			ID       string `json:"id,omitempty"`
+			Ref      string `json:"ref,omitempty"`
+			Checked  *bool  `json:"checked,omitempty"`
+			Code     string `json:"code,omitempty"`
+			Message  string `json:"message,omitempty"`
+			Fatal    bool   `json:"fatal,omitempty"`
 		}
 		if err := json.Unmarshal(line, &raw); err != nil {
 			fmt.Printf("[MockParent] 无法解析消息: %s\n", string(line))
@@ -298,7 +313,7 @@ func runMockParent(r io.Reader, w io.Writer) {
 			fmt.Println("  SimpleTrayHost 调试预览模式 (Demo Mode)")
 			fmt.Println("  托盘图标已注册到系统通知区（请检查右下角任务栏托盘或向上箭头 ^）")
 			fmt.Println("===================================================================")
-			fmt.Printf("[MockParent] 收到宿主就绪握手: Ready (PID: %d, Protocol: 1)\n", raw.PID)
+			fmt.Printf("[MockParent] 收到宿主就绪握手: Ready (PID: %d, Protocol: %d)\n", raw.PID, raw.Protocol)
 			fmt.Println("[MockParent] 请在系统托盘点击菜单进行测试交互：")
 			fmt.Println("  • 🔔 发送普通通知：下发 5s 桌面通知")
 			fmt.Println("  • 🚨 发送紧急常驻通知：下发 Critical 级别常驻通知")

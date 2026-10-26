@@ -30,12 +30,29 @@ type MenuItem struct {
 	Submenu  []MenuItem `json:"submenu,omitempty"`
 }
 
+// I18n 描述启动期多语言文案解析的可选配置块。
+// 启用后，菜单项 text 与顶层 tooltip 的值将作为 key 到选中语言的
+// <BCP47>.json 资源中查表定稿；未启用（i18n 为 nil）时行为与既往完全一致。
+type I18n struct {
+	// Dir 指定多语言资源目录，相对路径基于配置文件所在目录寻址；缺省为 "i18n"。
+	Dir string `json:"dir,omitempty"`
+	// Locale 显式指定 UI 语言标签（BCP47），设置后跳过系统语言自动探测；
+	// 运行时优先级：--locale 启动参数 > 此字段 > 系统探测。
+	Locale string `json:"locale,omitempty"`
+	// Default 指定默认 locale：选中语言查不到 key 时回退到该语言的资源表，
+	// 仍查不到则使用 text 原值兜底。
+	Default string `json:"default,omitempty"`
+}
+
 // Config represents the full configuration structure for simple-tray-host.
 type Config struct {
-	Schema  string     `json:"$schema,omitempty"`
-	Icon    string     `json:"icon"`
-	Tooltip string     `json:"tooltip"`
-	Menu    []MenuItem `json:"menu"`
+	Schema   string     `json:"$schema,omitempty"`
+	Icon     string     `json:"icon"`
+	IconDark string     `json:"iconDark,omitempty"`
+	Template bool       `json:"template,omitempty"`
+	I18n     *I18n      `json:"i18n,omitempty"`
+	Tooltip  string     `json:"tooltip"`
+	Menu     []MenuItem `json:"menu"`
 }
 
 // IsSeparator reports whether the menu item represents a visual separator (Text is null).

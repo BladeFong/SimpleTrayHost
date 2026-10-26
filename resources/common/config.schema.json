@@ -14,7 +14,34 @@
     },
     "icon": {
       "type": "string",
-      "description": "Path to tray icon file (PNG/ICO), relative to config or absolute"
+      "description": "Path to tray icon PNG file, relative to config or absolute. PNG only; use a high-resolution source (>=64x64 px) so Windows/macOS can downscale sharply on HiDPI displays"
+    },
+    "iconDark": {
+      "type": "string",
+      "description": "Optional dark-theme icon variant for Windows, relative to config or absolute. When set, the tray automatically switches between icon and iconDark with the system theme. Ignored on other platforms"
+    },
+    "template": {
+      "type": "boolean",
+      "description": "Declares the icon asset is a monochrome template design. On macOS the host applies it as a template image which the system renders theme-aware for both light and dark menu bars. No effect on other platforms. Defaults to false"
+    },
+    "i18n": {
+      "type": "object",
+      "description": "Optional startup-time UI language settings. When present, menu item texts and the top-level tooltip are treated as translation keys resolved against the selected locale resource before the menu is built. When absent, inline texts are used as-is (backward compatible)",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "description": "Directory containing per-locale flat key/string JSON resources named <BCP47>.json (e.g. zh-CN.json), resolved relative to the config file directory. Defaults to \"i18n\""
+        },
+        "locale": {
+          "type": "string",
+          "description": "Explicit UI language tag (BCP47). Skips system language auto-detection. Precedence: --locale CLI flag > this field > system auto-detection"
+        },
+        "default": {
+          "type": "string",
+          "description": "Fallback locale tag (BCP47). When the selected locale has no translation for a key, the default locale resource is consulted; if still missing, the original inline text is used as-is"
+        }
+      },
+      "additionalProperties": false
     },
     "tooltip": {
       "type": "string",

@@ -14,12 +14,13 @@ import (
 // Reader reads JSON Lines messages from an io.Reader (typically stdin),
 // handling CRLF stripping, 64KB line length self-healing, and message routing.
 type Reader struct {
-	in         *bufio.Reader
-	onUpdate   func(UpdateMsg)
-	onNotify   func(NotifyMsg)
-	onShutdown func()
-	onError    func(ErrorMsg)
-	onEOF      func()
+	in          *bufio.Reader
+	onUpdate    func(UpdateMsg)
+	onNotify    func(NotifyMsg)
+	onSetLocale func(SetLocaleMsg)
+	onShutdown  func()
+	onError     func(ErrorMsg)
+	onEOF       func()
 }
 
 // NewReader creates a new Reader.
@@ -44,6 +45,13 @@ func NewReader(in io.Reader, onUpdate func(UpdateMsg), onNotify func(NotifyMsg),
 // SetOnEOF registers the callback to invoke when EOF or pipe closure is encountered.
 func (r *Reader) SetOnEOF(onEOF func()) {
 	r.onEOF = onEOF
+}
+
+// SetOnSetLocale registers the callback to invoke when a setLocale message arrives.
+// 与 NewReader 的位置参数回调不同，setLocale 采用 setter 注册（沿用 SetOnEOF 模式），
+// 既有调用方签名保持不变；必须在 Listen 启动之前调用。
+func (r *Reader) SetOnSetLocale(onSetLocale func(SetLocaleMsg)) {
+	r.onSetLocale = onSetLocale
 }
 
 // Listen starts synchronously reading and routing messages from the input stream.
@@ -162,6 +170,23 @@ func (r *Reader) processLine(data []byte) {
 		}
 		if r.onNotify != nil {
 			r.onNotify(msg)
+		}
+	case TypeSetLocale:
+		var msg SetLocaleMsg
+		if err := json.Unmarshal(data, &msg); err != nil {
+			r.dispatchError(ErrCodeInvalidJSON, fmt.Sprintf("invalid setLocale message: %v", err), false)
+			return
+		}
+		if strings.TrimSpace(msg.ID) == "" {
+			r.dispatchError(ErrCodeInvalidJSON, "setLocale message id is required", false)
+			return
+		}
+		if strings.TrimSpace(msg.Locale) == "" {
+			r.dispatchError(ErrCodeInvalidJSON, "setLocale message locale is required", false)
+			return
+		}
+		if r.onSetLocale != nil {
+			r.onSetLocale(msg)
 		}
 	case TypeShutdown:
 		if r.onShutdown != nil {

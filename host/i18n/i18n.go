@@ -1,5 +1,5 @@
 // Package i18n 提供托盘菜单/tooltip 多语言文案解析能力：
-// 语言标签归一化、系统语言探测、多语言资源加载与回退链查表，
+// 语言标签归一化、多语言资源加载与回退链查表，
 // 同时覆盖启动期定稿（StartupResolve/ResolveConfig）与运行期语言热切换
 // （Resolver.Switch，父进程经 IPC setLocale 触发）。
 //

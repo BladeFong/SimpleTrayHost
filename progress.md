@@ -1,5 +1,13 @@
 # 项目总体进度日志 (Progress Log)
 
+### 2026-10-26 — 移除启动期系统语言自动探测，locale 改为纯显式驱动
+
+- 经诊断（中文系统托盘意外显英文）确认：跨平台系统语言探测源参差（Linux/WSL 依赖 `LANG` 环境变量、易在干净/服务/异账户启动上下文落空；macOS `AppleLocale` 实为区域格式非界面语言），且探测落空时静默回退 `i18n.default`、无任何可观测信号。
+- 处置：整块删除 `host/i18n/detect_*.go`（linux/windows/darwin/env/other + detect_env_test.go）与导出的 `DetectSystemLocale`（−114 行）。`DecideLocale` 收敛为两级优先级 `--locale` > `config i18n.locale`，均无效则返回空串（仅走 `i18n.default` 回退与原文兜底）。语言完全由业务端显式下发（启动 `--locale`/`i18n.locale`，运行期 IPC `setLocale`）。
+- 同步：`main.go`/`resolver.go`/`i18n.go`/`config.go` 注释去除“系统探测”表述；README、`config.schema.json`、CHANGELOG 更新为新契约，并声明“启用 i18n 但未传 locale”的行为变更。**IPC 协议消息集不变，`ready.protocol` 维持 2**，各语言绑定无需同步。`TestDecideLocale_Priority` 全部用例同步改写。
+- 注：本文件下方 2026-10-25 两条条目中对“跟随系统语言 / 系统语言自动探测 / 三级优先级”的描述，**已被本条目所述变更整体移除**，保留原文仅作历史快照。
+- 全项目正式审查：见 `docs/code-review-20261026.md`（首次覆盖 `host/i18n/` 模块；决策 Comment，2 项 Minor 已全部闭环：`config.go` 字段注释残留、本日志缺记录）。
+
 ### 2026-10-25 — setLocale 运行期语言热切换落地（协议 v2）（plan-then-delegate T3：F→R→V 全流程）
 
 - IPC 协议升级 v2（`host/ipc/protocol.go`）：`ready.protocol` 1→2；新增 `setLocale` 消息（`type/id/locale` 必填）与成功 `ack(ref=setLocale)` 回执；`docs/ipc-protocol.md` 消息节/错误表/时序图、`docs/generation-prompt.md` 协议规范、`CHANGELOG.md`（注明 bindings 尚不存在、未来绑定须按 v2 实现）按 AGENTS.md 变更清单五项同步。

@@ -179,7 +179,7 @@ fi
 
 ### 多语言（i18n）启动期文案解析
 
-托盘菜单与 tooltip 默认跟随系统语言展示，适用于有应用内语言设置需要显式覆盖的场景。在 `config.json` 顶层新增 `i18n` 块即可启用：
+托盘菜单与 tooltip 的语言由**显式 locale 参数**驱动（`--locale` 启动参数或 config `i18n.locale`），宿主自身不探测系统语言；业务端把应用内语言设置经这两个入口（以及运行期 `setLocale`）下发即可。在 `config.json` 顶层新增 `i18n` 块即可启用：
 
 ```json
 {
@@ -201,9 +201,8 @@ fi
 
 - **key 约定**：启用后菜单项 `text` 与顶层 `tooltip` 的值视为翻译 key，到选中语言的资源文件中查表替换；`update` 消息由父进程下发最终文案，不参与 i18n 解析。
 - **资源目录**：`i18n.dir`（缺省 `"i18n"`）指定多语言资源目录，相对路径基于配置文件所在目录寻址；每语言一个 `<BCP47>.json` 文件（如 `zh-CN.json`、`en-US.json`），内容为扁平的 key → 文案 map。
-- **语言决策优先级**：`--locale <tag>` 启动参数 > config `i18n.locale` 显式指定 > 系统语言自动探测。未配置 `i18n` 块时全部内联文本直用，行为与既往完全一致（向后兼容）。
+- **语言决策优先级**：`--locale <tag>` 启动参数 > config `i18n.locale` 显式指定。两者均未指定时宿主不选中任何语言，仅走默认 locale（`i18n.default`）与原文兜底。未配置 `i18n` 块时全部内联文本直用，行为与既往完全一致（向后兼容）。
 - **回退链**：选中 locale 精确匹配 → 仅语言主标签匹配（如 `zh-CN` 缺文件时取目录中 `zh-*` 任一）→ 默认 locale（`i18n.default`）→ 原文兜底（key 查不到就用 text 原值，未翻译项不会显示异常）。
-- **系统语言探测（纯 Go 零 CGO）**：Linux 读 `LC_ALL` / `LC_MESSAGES` / `LANG`；Windows 调用 `GetUserPreferredUILanguages`；macOS 读取全局 `AppleLocale`。探测失败静默回退默认 locale。
 - **软降级**：资源目录缺失或全部不可用时宿主照常启动并使用配置原文，仅在 stderr 记录警告。
 
 `resources/common/i18n/` 内置 zh-CN、zh-TW、en-US、ja-JP 四份示例资源，与示例 `config.json` 的菜单项一一对应，可直接作为业务侧多语言资源的模板。

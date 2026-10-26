@@ -34,7 +34,7 @@
         },
         "locale": {
           "type": "string",
-          "description": "Explicit UI language tag (BCP47). Skips system language auto-detection. Precedence: --locale CLI flag > this field > system auto-detection"
+          "description": "Explicit UI language tag (BCP47). The host never auto-detects system language. Precedence: --locale CLI flag > this field. When neither is set, no locale is selected automatically and only i18n.default plus inline texts apply"
         },
         "default": {
           "type": "string",

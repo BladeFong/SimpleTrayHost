@@ -301,14 +301,9 @@ func TestResolveConfig_SoftDegradation(t *testing.T) {
 	})
 }
 
-// TestDecideLocale_Priority 优先级：--locale > config i18n.locale > 系统探测。
-// 探测结果经 LC_ALL 固定为 ja-JP 充当「探测桩」：前置优先级命中时其结果不得生效
-//（真正的调用计数验证需要业务代码提供注入缝，见返回说明）。
+// TestDecideLocale_Priority 优先级：--locale > config i18n.locale。
+// 宿主不自动探测系统语言：两者均未产出有效标签时一律返回空串。
 func TestDecideLocale_Priority(t *testing.T) {
-	t.Setenv("LC_ALL", "ja-JP.UTF-8")
-	t.Setenv("LC_MESSAGES", "")
-	t.Setenv("LANG", "C.UTF-8")
-
 	tests := []struct {
 		name       string
 		cfg        *config.Config
@@ -316,13 +311,13 @@ func TestDecideLocale_Priority(t *testing.T) {
 		want       string
 	}{
 		{
-			name:       "flag_beats_config_and_detect",
+			name:       "flag_beats_config",
 			cfg:        &config.Config{I18n: &config.I18n{Locale: "fr-FR"}},
 			flagLocale: "zh-CN",
 			want:       "zh-CN",
 		},
 		{
-			name:       "config_beats_detect",
+			name:       "config_used_when_no_flag",
 			cfg:        &config.Config{I18n: &config.I18n{Locale: "fr-FR"}},
 			flagLocale: "",
 			want:       "fr-FR",
@@ -340,28 +335,28 @@ func TestDecideLocale_Priority(t *testing.T) {
 			want:       "fr-FR",
 		},
 		{
-			name:       "invalid_config_locale_falls_to_detect",
+			name:       "invalid_config_locale_yields_empty",
 			cfg:        &config.Config{I18n: &config.I18n{Locale: "C.UTF-8"}},
 			flagLocale: "",
-			want:       "ja-JP",
+			want:       "",
 		},
 		{
-			name:       "empty_i18n_fields_fall_to_detect",
+			name:       "empty_i18n_fields_yield_empty",
 			cfg:        &config.Config{I18n: &config.I18n{}},
 			flagLocale: "",
-			want:       "ja-JP",
+			want:       "",
 		},
 		{
-			name:       "nil_i18n_block_falls_to_detect",
+			name:       "nil_i18n_block_yields_empty",
 			cfg:        &config.Config{},
 			flagLocale: "",
-			want:       "ja-JP",
+			want:       "",
 		},
 		{
-			name:       "nil_config_falls_to_detect",
+			name:       "nil_config_yields_empty",
 			cfg:        nil,
 			flagLocale: "",
-			want:       "ja-JP",
+			want:       "",
 		},
 	}
 

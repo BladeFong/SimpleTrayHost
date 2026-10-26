@@ -10,27 +10,16 @@ import (
 	"simple-tray-host/config"
 )
 
-// DetectSystemLocale 返回当前操作系统的 UI 语言标签（BCP47 归一化形式）。
-// 平台实现：Linux 读 LC_ALL/LC_MESSAGES/LANG；Windows 调
-// GetUserPreferredUILanguages；macOS exec `defaults read -g AppleLocale`。
-// 探测失败静默返回空串，调用方自行回退。
-func DetectSystemLocale() string {
-	return detectSystemLocale()
-}
-
 // DecideLocale 决策最终选中 locale（仅决策，不做文案替换）。
-// 优先级：--locale 启动参数 > config i18n.locale 显式指定 > 系统语言自动探测；
-// 三者均未产出有效标签时返回空串（查表链随后仅走默认 locale 与原文兜底）。
+// 优先级：--locale 启动参数 > config i18n.locale 显式指定。
+// 宿主不再自动探测系统语言：两者均未产出有效标签时返回空串
+// （查表链随后仅走默认 locale 与原文兜底）。
 // 输入 cfg 为 nil 或未启用 i18n 块时同样返回空串。
-// 探测调用保持惰性：前置优先级命中时不再触发系统语言探测。
 func DecideLocale(cfg *config.Config, flagLocale string) string {
 	if tag := NormalizeTag(flagLocale); tag != "" {
 		return tag
 	}
-	if tag := NormalizeTag(i18nLocaleOf(cfg)); tag != "" {
-		return tag
-	}
-	return DetectSystemLocale()
+	return NormalizeTag(i18nLocaleOf(cfg))
 }
 
 func i18nLocaleOf(cfg *config.Config) string {

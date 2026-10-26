@@ -101,8 +101,8 @@ func main() {
 	runtime.LockOSThread()
 
 	// 2. 解析命令行参数 --config <path>（支持 -config / --config）
-	//    可选 --locale <BCP47>：显式覆盖托盘菜单语言，优先级高于
-	//    config i18n.locale 与系统语言自动探测（仅对启用 i18n 块的配置生效）
+	//    可选 --locale <BCP47>：显式指定托盘菜单语言，优先级高于
+	//    config i18n.locale（宿主不自动探测系统语言，仅对启用 i18n 块的配置生效）
 	var configPath string
 	var localeFlag string
 	flag.StringVar(&configPath, "config", "", "path to JSON configuration file")
@@ -128,7 +128,7 @@ func main() {
 	}
 
 	// 3.5 启动期 i18n 文案定稿：构建持有「原始 config 树 + 资源目录内存快照」的
-	//     解析器并定稿（依据 --locale / config i18n.locale / 系统语言探测的优先级），
+	//     解析器并定稿（依据 --locale / config i18n.locale 的优先级，宿主不探测系统语言），
 	//     交出定稿副本给后续菜单构建与托盘设置；该 resolver 实例同时供运行期
 	//     setLocale 热切换复用（Switch 全程内存重解析，不触盘）。
 	//     未配置 i18n 块时 StartupResolve 原样透传，行为与既往完全一致

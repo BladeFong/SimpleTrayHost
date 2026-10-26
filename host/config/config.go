@@ -36,8 +36,9 @@ type MenuItem struct {
 type I18n struct {
 	// Dir 指定多语言资源目录，相对路径基于配置文件所在目录寻址；缺省为 "i18n"。
 	Dir string `json:"dir,omitempty"`
-	// Locale 显式指定 UI 语言标签（BCP47），设置后跳过系统语言自动探测；
-	// 运行时优先级：--locale 启动参数 > 此字段 > 系统探测。
+	// Locale 显式指定 UI 语言标签（BCP47）。宿主不自动探测系统语言；
+	// 运行时优先级：--locale 启动参数 > 此字段；两者均未指定时不选中任何语言，
+	// 仅走 Default 回退与原文兜底。
 	Locale string `json:"locale,omitempty"`
 	// Default 指定默认 locale：选中语言查不到 key 时回退到该语言的资源表，
 	// 仍查不到则使用 text 原值兜底。

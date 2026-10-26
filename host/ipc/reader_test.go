@@ -385,6 +385,20 @@ func TestReader_Notify_TimeoutValidation(t *testing.T) {
 			expectedTO:  ipc.IntPtr(3000),
 		},
 		{
+			name:        "timeout above int32 max rejected",
+			line:        `{"type":"notify","id":"n-over","title":"Title","body":"Body","timeout":2147483648}` + "\n",
+			expectError: true,
+			errSnippet:  "notify timeout exceeds maximum",
+			expectMsg:   false,
+		},
+		{
+			name:        "timeout exactly int32 max allowed",
+			line:        `{"type":"notify","id":"n-maxok","title":"Title","body":"Body","timeout":2147483647}` + "\n",
+			expectError: false,
+			expectMsg:   true,
+			expectedTO:  ipc.IntPtr(2147483647),
+		},
+		{
 			name:        "omitted timeout allowed",
 			line:        `{"type":"notify","id":"n-omit","title":"Title","body":"Body"}` + "\n",
 			expectError: false,

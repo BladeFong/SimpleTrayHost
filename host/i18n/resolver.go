@@ -33,7 +33,7 @@ type Resolver struct {
 	fallback string         // 归一化后的默认 locale（config i18n.default）
 	enabled  bool           // raw.I18n != nil
 
-	startupSelected string // StartupResolve 实际生效的选中 locale；未启用或软降级时为空串
+	startupLocale string // StartupResolve 定稿实际生效的 locale（显式选中，或无选中时命中的默认回退语言）；未启用/软降级/无可用资源表时为空串
 }
 
 // NewResolver 启动期构建解析器：启用 i18n 块时一次性加载资源目录
@@ -64,15 +64,17 @@ func (r *Resolver) Enabled() bool {
 	return r != nil && r.enabled
 }
 
-// StartupLocale 返回启动期定稿实际使用的选中 locale（归一化形式）。
-// 未启用 i18n 块、或资源目录缺失/全损坏软降级时返回空串——
-// 此两种状态下菜单展示的均为 config 原文，没有任何语言生效。
+// StartupLocale 返回启动期定稿「实际生效」的 locale（归一化形式）：
+// 显式选中优先；无显式选中但默认回退语言在目录中有资源表时，取该默认语言。
+// 未启用 i18n 块、资源目录缺失/全损坏软降级、或选中与默认在目录中均无资源表时
+// 返回空串——此时菜单展示的均为 config 原文，没有任何语言生效。
+// 运行期 setLocale 幂等判定据此对齐「当前生效语言」，避免默认回退下重复切换触发无谓原生重建。
 func (r *Resolver) StartupLocale() string {
-	return r.startupSelected
+	return r.startupLocale
 }
 
-// StartupResolve 启动期文案定稿：依据 --locale 启动参数 / config i18n.locale /
-// 系统语言探测的优先级决策选中 locale（DecideLocale 语义），把菜单与 tooltip
+// StartupResolve 启动期文案定稿：依据 --locale 启动参数 / config i18n.locale
+// 的优先级决策选中 locale（DecideLocale 语义），把菜单与 tooltip
 // 预解析成定稿副本；资源目录不可用时软降级原样返回原始树（stderr 警告），
 // 行为与既往 ResolveConfig 完全一致。
 func (r *Resolver) StartupResolve(flagLocale string) *config.Config {
@@ -85,12 +87,12 @@ func (r *Resolver) StartupResolve(flagLocale string) *config.Config {
 	}
 
 	selected := DecideLocale(r.raw, flagLocale)
-	r.startupSelected = selected
+	r.startupLocale = effectiveLocale(selected, r.fallback, r.catalog)
 	return r.resolveWith(selected)
 }
 
 // Switch 运行期语言热切换：以显式目标 locale 重解析定稿副本（不触盘、
-// 不探测系统语言、忽略 config i18n.locale 与启动期 --locale）。
+// 忽略 config i18n.locale 与启动期 --locale）。
 //
 // 返回错误时（ErrInvalidLocaleTag / ErrLocaleUnavailable）调用方应保持当前
 // 菜单与 tooltip 不变；返回成功时副本即新语言的完整菜单 + tooltip 定稿，
@@ -107,6 +109,20 @@ func (r *Resolver) Switch(locale string) (*config.Config, error) {
 		return nil, fmt.Errorf("%w: %q", ErrLocaleUnavailable, tag)
 	}
 	return r.resolveWith(tag), nil
+}
+
+// effectiveLocale 报告定稿「实际生效」的语言：显式选中且在目录中有资源表 → 选中；
+// 否则默认回退语言在目录中有资源表 → 默认；否则空串（菜单为 config 原文）。
+// 与 resolveWith 的查表回退链同源（都以「目录是否有该族资源表」为准），
+// 使 setLocale 幂等判定与实际渲染语言对齐，不再把「显式选中」与「实际生效」混为一谈。
+func effectiveLocale(selected, fallback string, catalog *Catalog) string {
+	if selected != "" && catalog.hasTableFor(selected) {
+		return selected
+	}
+	if fallback != "" && catalog.hasTableFor(fallback) {
+		return fallback
+	}
+	return ""
 }
 
 // resolveWith 以「选中 locale + 默认 locale」构建查表器并对原始树深拷贝定稿，

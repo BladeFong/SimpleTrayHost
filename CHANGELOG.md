@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+### fix(host): 通知 timeout 上界边界拦截 + setLocale 幂等对齐实际生效语言（审查 #3/#4）
+
+- **notify timeout 上界（`host/ipc/reader.go`）**：在现有“负数→`INVALID_JSON`”旁新增上界判定，`timeout > math.MaxInt32`（≈24.8 天）同样拒为非致命 `INVALID_JSON`。`Timeout` 为 `*int`（D-Bus `expire_timeout` 为 int32），旧链路仅防下界，大正数会在 `notify_linux.go` 转 int32 时截断回绕为负、绕过负数防御；现统一在协议边界按完整定义域 `[0, MaxInt32]` 校验，平台实现无需再各自防转换截断（单一校验家，与下界对称）。
+- **setLocale 幂等（`host/i18n/resolver.go`）**：`Resolver` 新增 `effectiveLocale` 建模，“实际生效语言”与“显式选中”分离：`StartupLocale()` 现返回定稿真正渲染的语言（选中优先，无选中但默认回退在目录中有表时取默认）。修复“启用 i18n 但未显式选语言、仅靠 `i18n.default` 渲染时，`setLocale` 切到该默认语言因 `state.Locale()` 为空而触发一次逐字相同的无谓原生重建”；现命中幂等 no-op。`docs/ipc-protocol.md` 规则 2 同步明确“当前生效 locale”口径。IPC 协议消息集不变，`ready.protocol` 维持 2。
+
+### refactor(host): 移除启动期系统语言自动探测，locale 改为纯显式驱动
+
+- 删除 `host/i18n` 跨平台系统语言探测（Linux `LC_ALL`/`LC_MESSAGES`/`LANG`、Windows `GetUserPreferredUILanguages`、macOS `AppleLocale` 及各平台 `detect_*.go` 与导出的 `DetectSystemLocale`）。
+- `DecideLocale` 优先级收敛为两级：`--locale` 启动参数 > config `i18n.locale`；两者均未产出有效标签时返回空串，仅走 `i18n.default` 回退与原文兜底。宿主不再“猜”系统语言，避免环境变量未透传、服务/异账户上下文等导致的静默回退。
+- 语言完全由业务端掌控：启动时经 `--locale`/`i18n.locale` 指定，运行期经 IPC `setLocale` 热切换。**IPC 协议消息集未变**（`setLocale`、`--locale`、`ready` 均不变），`ready.protocol` 维持 2，各语言绑定无需同步。
+- 属行为变更：启用 `i18n` 块但未显式传 locale 的部署，菜单语言将从“跟随系统”变为“走 `i18n.default`”；需中文界面集成端应显式下发 `--locale zh-CN`（或写入 `i18n.locale`）。
+
 ### feat(host): 运行期语言热切换（IPC `setLocale`，protocol v2）
 
 - IPC 协议新增父进程 → 宿主消息 `setLocale`：`{"type":"setLocale","id":"<req-id>","locale":"<BCP47>"}`。宿主运行中收到后以新 locale 重解析托盘菜单与 tooltip 文案并原生替换，**全程不重启进程、托盘图标不消失**；成功回 `{"type":"ack","ref":"setLocale","id":"<req-id>"}`。
@@ -17,12 +29,11 @@
 ### feat(host): 托盘菜单/tooltip 启动期多语言（i18n）支持
 
 - 配置顶层新增可选 `i18n` 块（`dir` 资源目录 / `locale` 显式语言 / `default` 回退语言）：启用后菜单项 `text` 与顶层 `tooltip` 的值作为 key，在 `MenuEngine.Build()` 之前预解析为选中语言的定稿文案；未配置时行为与既往完全一致（向后兼容）。
-- 语言决策优先级：`--locale <BCP47>` 启动参数 > config `i18n.locale` > 系统语言自动探测。
-- 系统语言探测纯 Go 零 CGO：Linux 读 `LC_ALL` / `LC_MESSAGES` / `LANG`，Windows 调用 `x/sys/windows` 的 `GetUserPreferredUILanguages(MUI_LANGUAGE_NAME)`，macOS exec `defaults read -g AppleLocale`。探测值归一化（`zh_CN.UTF-8` → `zh-CN`），比较不区分大小写，失败静默回退默认 locale。
+- 语言决策优先级：`--locale <BCP47>` 启动参数 > config `i18n.locale` 显式指定；两者均未指定时不选中语言，仅走 `i18n.default` 回退与原文兜底（宿主不自动探测系统语言，详见顶部移除条目）。
 - 回退链：选中 locale 精确匹配 → 语言主标签匹配（`zh-CN` 缺文件取 `zh-*`）→ 默认 locale → 原文兜底；未翻译项始终回显配置原文。
 - i18n 资源约定目录 `resources/common/i18n/<BCP47>.json`（扁平 key → 文案 map），内置 zh-CN / zh-TW / en-US / ja-JP 四份示例并与示例 `config.json` 菜单项对齐；示例配置演示 `i18n` 块用法。
 - 资源目录缺失或部分文件损坏时软降级：保留可用资源、stderr 警告、菜单回退配置原文，不阻塞托盘启动。
-- 实现落点：新增 `host/i18n` 包（归一化 / 探测 / 资源加载 / 回退链 / 定稿解析），`MenuEngine` 与托盘层零改动。
+- 实现落点：新增 `host/i18n` 包（归一化 / 资源加载 / 回退链 / 定稿解析），`MenuEngine` 与托盘层零改动。
 
 说明：本次为启动期文案解析增强，**未变更 IPC 协议消息集**，`ready.protocol` 维持 1，各语言绑定无需同步更新；运行期语言热切换不在本次范围。
 

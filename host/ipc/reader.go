@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
 )
@@ -164,9 +165,18 @@ func (r *Reader) processLine(data []byte) {
 			r.dispatchError(ErrCodeInvalidJSON, "notify requires non-empty title and body", false)
 			return
 		}
-		if msg.Timeout != nil && *msg.Timeout < 0 {
-			r.dispatchError(ErrCodeInvalidJSON, "notify timeout cannot be negative", false)
-			return
+		if msg.Timeout != nil {
+			if *msg.Timeout < 0 {
+				r.dispatchError(ErrCodeInvalidJSON, "notify timeout cannot be negative", false)
+				return
+			}
+			// 上界统一在协议边界拦截（与下界对称）：Timeout 为 *int（64 位平台可达 64 位），
+			// 而 D-Bus expire_timeout 为 int32；平台实现无需各自再防转换截断（大正数回绕为负）。
+			if *msg.Timeout > math.MaxInt32 {
+				r.dispatchError(ErrCodeInvalidJSON,
+					"notify timeout exceeds maximum (2147483647 ms)", false)
+				return
+			}
 		}
 		if r.onNotify != nil {
 			r.onNotify(msg)

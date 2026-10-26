@@ -86,7 +86,7 @@
 **处理语义**（自 v2 起，宿主按序判定）：
 
 1. **非法标签**：`locale` 归一化后为空（如 `"C"`、`"POSIX"`）→ 非致命 `INVALID_JSON`，**菜单与 tooltip 保持原样**。
-2. **同 locale 幂等**：目标 locale 与当前生效 locale 相同 → no-op + `ack`（宿主不重建菜单，避免无谓的原生菜单销毁造成托盘闪烁）。
+2. **同 locale 幂等**：目标 locale 与当前生效 locale 相同 → no-op + `ack`（宿主不重建菜单，避免无谓的原生菜单销毁造成托盘闪烁）。“当前生效 locale”指定稿实际渲染所用的语言：显式选中（`--locale` / `config.i18n.locale`）优先；无显式选中但 `i18n.default` 在资源目录中有可用表时，即为该默认语言（与第 4 条“切换目标需自身有表”的从严判定相互独立）。
 3. **未启用 i18n 块**：配置不含 `i18n` 块时无任何语言相关文案 → no-op + `ack`（与幂等语义一致，父进程可无条件下发）。
 4. **目标 locale 资源不可用**：i18n 资源目录中不存在与目标 locale 精确匹配或语言主标签匹配（`zh-TW` 可命中任一 `zh-*`）的资源表 → 非致命 `RESOURCE_NOT_FOUND`，**菜单与 tooltip 保持原样**。注意：仅命中默认回退 locale（`i18n.default`）不算目标 locale 可用，按失败处理。
 5. **切换成功**：以启动期保留的原始 config 树与内存中的 i18n 资源目录重解析文案，原子替换当前菜单引擎，并调用原生菜单/tooltip 运行期替换（Windows `DestroyMenu`+重建、macOS `setMenu:` 重设、Linux dbusmenu `LayoutUpdated`）→ `ack`。全程进程不重启、托盘图标不消失；原生替换的平台限制见「关键约束 · 语言热切换原子性」。

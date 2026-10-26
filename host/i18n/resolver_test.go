@@ -92,6 +92,57 @@ func TestResolver_StartupLocale(t *testing.T) {
 		}
 	})
 
+	t.Run("default_fallback_is_effective_when_no_explicit_locale", func(t *testing.T) {
+		// 修复 #4：启用 i18n、有资源目录，但无 --locale 且 config 无 i18n.locale，
+		// 仅设 i18n.default=en-US → 菜单实际由默认回退渲染，StartupLocale 应报 en-US，
+		// 使 setLocale en-US 命中幂等 no-op 而非无谓重建
+		tmp := t.TempDir()
+		configPath := filepath.Join(tmp, "config.json")
+		dir := filepath.Join(tmp, DefaultDir)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeTable(t, filepath.Join(dir, "en-US.json"), map[string]string{"设置与选项": "Settings"})
+		cfg := &config.Config{
+			Tooltip: "设置与选项",
+			I18n:    &config.I18n{Default: "en-US"},
+			Menu:    []config.MenuItem{{ID: "a", Text: config.StringPtr("设置与选项")}},
+		}
+		r := NewResolver(cfg, configPath)
+		resolved := r.StartupResolve("")
+		if got := r.StartupLocale(); got != "en-US" {
+			t.Errorf("StartupLocale default-only = %q, want en-US (effective)", got)
+		}
+		if resolved.Tooltip != "Settings" {
+			t.Errorf("default-fallback resolved tooltip = %q, want Settings", resolved.Tooltip)
+		}
+	})
+
+	t.Run("empty_when_default_absent_from_catalog", func(t *testing.T) {
+		// 无显式选中且 default=fr-FR 在目录中无资源表 → 实际生效为空串
+		// （不能盲目取 default 而误报 fr-FR）
+		tmp := t.TempDir()
+		configPath := filepath.Join(tmp, "config.json")
+		dir := filepath.Join(tmp, DefaultDir)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeTable(t, filepath.Join(dir, "zh-CN.json"), map[string]string{"k": "中"})
+		cfg := &config.Config{
+			Tooltip: "k",
+			I18n:    &config.I18n{Default: "fr-FR"},
+			Menu:    []config.MenuItem{{ID: "a", Text: config.StringPtr("k")}},
+		}
+		r := NewResolver(cfg, configPath)
+		resolved := r.StartupResolve("")
+		if got := r.StartupLocale(); got != "" {
+			t.Errorf("StartupLocale when default absent from catalog = %q, want empty", got)
+		}
+		if resolved.Tooltip != "k" {
+			t.Errorf("no effective language must fall back to inline original, got %q", resolved.Tooltip)
+		}
+	})
+
 	t.Run("soft_degradation_reports_empty", func(t *testing.T) {
 		cfg := newI18nConfig()
 		cfg.I18n.Dir = "no-such-i18n-dir"

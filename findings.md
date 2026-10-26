@@ -16,5 +16,6 @@
 - [`docs/code-review-20261018-concurrency-and-quality.md`](docs/code-review-20261018-concurrency-and-quality.md)：全面覆盖并发安全、Channel 缓冲背压、异常排空自愈、Win32/D-Bus 句柄生命周期与退出清理顺序审计（已评定 `Approve`，全量问题闭环）。
 - [`docs/code-review-20261018-architecture-and-compatibility.md`](docs/code-review-20261018-architecture-and-compatibility.md)：全面覆盖 6 类 IPC 原子消息契约吻合度、三道防孤儿防线严密性、Windows DPI 与 Win32 消息窗口多实例隔离、macOS/Linux 通知驱动边界审计（已评定 `Approve`，全量问题闭环）。
 - [`docs/code-review-20261019.md`](docs/code-review-20261019.md)：全面覆盖相对路径图标寻址、菜单复选框状态一致性、浏览器调起错误透明度、配置前置静态校验与通知超时负数防御（已评定 `Approve`，全量问题闭环）。
+- [`docs/code-review-20261026.md`](docs/code-review-20261026.md)：首次正式审查 `host/i18n/` 模块与“移除启动期系统语言自动探测”变更；交叉核对零 CGO / IPC 消息集不变（`ready.protocol`=2）/ 无 i18n 块同指针透传向后兼容 / 回退链确定性 / setLocale 五步语义与协议吻合（已评定 `Comment`，2 项注释/文档一致性 Minor 已全量闭环）。
 
 

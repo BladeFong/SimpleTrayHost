@@ -1,0 +1,48 @@
+{
+  "$schema": "./config.schema.json",
+  "icon": "icon.png",
+  "iconDark": "icon-dark.png",
+  "i18n": {
+    "dir": "i18n",
+    "default": "en-US"
+  },
+  "tooltip": "Simple Tray Host",
+  "menu": [
+    {
+      "text": "打开控制台",
+      "url": "http://127.0.0.1:8080"
+    },
+    {
+      "text": null
+    },
+    {
+      "text": "设置与选项",
+      "submenu": [
+        {
+          "text": "在线文档",
+          "url": "https://example.com/docs"
+        },
+        {
+          "id": "auto-start",
+          "text": "开机自启动",
+          "checked": true
+        },
+        {
+          "id": "check-update",
+          "text": "检查更新"
+        }
+      ]
+    },
+    {
+      "text": null
+    },
+    {
+      "id": "restart-service",
+      "text": "重启后台服务"
+    },
+    {
+      "id": "exit-app",
+      "text": "退出应用"
+    }
+  ]
+}

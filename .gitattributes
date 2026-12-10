@@ -1,0 +1,13 @@
+# Keep internal process documents out of source archives produced by
+# `git archive` (used by scripts/export-public.sh).
+/AGENTS.md export-ignore
+/RELEASING.md export-ignore
+/findings.md export-ignore
+/progress.md export-ignore
+/task_plan.md export-ignore
+/modules/** export-ignore
+/docs/code-review* export-ignore
+/docs/generation-prompt.md export-ignore
+/docs/superpowers/** export-ignore
+/bin/** export-ignore
+/.agents/** export-ignore

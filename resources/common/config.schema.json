@@ -1,0 +1,98 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "SimpleTrayHostConfig",
+  "description": "Configuration schema for simple-tray-host static tray and menu structure",
+  "type": "object",
+  "required": [
+    "icon",
+    "tooltip",
+    "menu"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "icon": {
+      "type": "string",
+      "description": "Path to tray icon PNG file, relative to config or absolute. PNG only; use a high-resolution source (>=64x64 px) so Windows/macOS can downscale sharply on HiDPI displays"
+    },
+    "iconDark": {
+      "type": "string",
+      "description": "Optional dark-theme icon variant for Windows, relative to config or absolute. When set, the tray automatically switches between icon and iconDark with the system theme. Ignored on other platforms"
+    },
+    "template": {
+      "type": "boolean",
+      "description": "Declares the icon asset is a monochrome template design. On macOS the host applies it as a template image which the system renders theme-aware for both light and dark menu bars. No effect on other platforms. Defaults to false"
+    },
+    "i18n": {
+      "type": "object",
+      "description": "Optional startup-time UI language settings. When present, menu item texts and the top-level tooltip are treated as translation keys resolved against the selected locale resource before the menu is built. When absent, inline texts are used as-is (backward compatible)",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "description": "Directory containing per-locale flat key/string JSON resources named <BCP47>.json (e.g. zh-CN.json), resolved relative to the config file directory. Defaults to \"i18n\""
+        },
+        "locale": {
+          "type": "string",
+          "description": "Explicit UI language tag (BCP47). The host never auto-detects system language. Precedence: --locale CLI flag > this field. When neither is set, no locale is selected automatically and only i18n.default plus inline texts apply"
+        },
+        "default": {
+          "type": "string",
+          "description": "Fallback locale tag (BCP47). When the selected locale has no translation for a key, the default locale resource is consulted; if still missing, the original inline text is used as-is"
+        }
+      },
+      "additionalProperties": false
+    },
+    "tooltip": {
+      "type": "string",
+      "description": "Tooltip text displayed when hovering over the tray icon"
+    },
+    "menu": {
+      "type": "array",
+      "description": "List of top-level menu items",
+      "items": {
+        "$ref": "#/definitions/menuItem"
+      }
+    }
+  },
+  "definitions": {
+    "menuItem": {
+      "type": "object",
+      "description": "A single menu item: separator, browser URL action, IPC click action, or submenu container",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique action identifier reported via IPC on click. Required for IPC business actions."
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Display label for the menu item. Set to null for separators."
+        },
+        "url": {
+          "type": "string",
+          "description": "URL to open in default browser on click. Handled locally by host without IPC."
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "Whether the menu item is disabled/grayed out and non-interactive. Defaults to false."
+        },
+        "checked": {
+          "type": "boolean",
+          "description": "Initial checked state for checkable menu items. When present, the item is rendered as a native checkbox."
+        },
+        "submenu": {
+          "type": "array",
+          "description": "Nested submenu items. Handled natively by host without IPC.",
+          "items": {
+            "$ref": "#/definitions/menuItem"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

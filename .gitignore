@@ -1,0 +1,28 @@
+# Binaries
+bin/
+simple-tray-host
+host/simple-tray-host
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Test artifacts
+*.test
+*.out
+
+# Build outputs
+dist/
+bindings/kotlin/.gradle/
+bindings/kotlin/build/
+bindings/kotlin/.kotlin/
+.idea/
+*.iml
+
+# Agent local symlinks
+.agents/
+
+# OS artifacts
+*:Zone.Identifier
+.DS_Store
+Thumbs.db

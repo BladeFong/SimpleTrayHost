@@ -42,6 +42,9 @@ fi
 
 git -C "$repo_root" archive --format=tar HEAD | tar -x -C "$dest_abs"
 
+# git archive keeps directory entries whose contents were all excluded; drop empty directories.
+find "$dest_abs" -mindepth 1 -depth -type d -empty -delete
+
 echo "Public tree exported to $dest_abs"
 echo "Verify it before publishing:"
 echo "  find \"$dest_abs\" -maxdepth 2 -type f | sort"

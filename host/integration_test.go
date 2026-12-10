@@ -863,8 +863,9 @@ func TestIntegration_IconSoftDegradation(t *testing.T) {
 		if !strings.Contains(stderrStr, "warning: tray icon file") || !strings.Contains(stderrStr, "is empty") {
 			t.Errorf("expected empty icon warning in stderr, got: %s", stderrStr)
 		}
-		// 校验警告中包含经由配置文件目录寻址得到的最终解析绝对路径
-		if !strings.Contains(stderrStr, emptyIcon) {
+		// 校验警告中包含经由配置文件目录寻址得到的最终解析绝对路径。
+		// 宿主以 %q 输出路径，Windows 反斜杠会被转义，断言必须使用同一表示。
+		if !strings.Contains(stderrStr, fmt.Sprintf("%q", emptyIcon)) {
 			t.Errorf("expected resolved path %q in warning, got: %s", emptyIcon, stderrStr)
 		}
 	})

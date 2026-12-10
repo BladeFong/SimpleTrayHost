@@ -25,20 +25,20 @@
 # 运行宿主（开发模式，需手动喂入 JSON）
 cd host && go run .
 
-# 交叉编译
-GOOS=darwin GOARCH=arm64 go build -o bin/simple-tray-host-macos-arm64
+# 交叉编译（go.mod 位于 host/）
+cd host && GOOS=darwin GOARCH=arm64 go build -o ../bin/simple-tray-host-macos-arm64 .
 
 # 运行测试
 cd host && go test ./...
 
 # 代码检查
-golangci-lint run
+cd host && golangci-lint run
 ```
 
 ## 修改 IPC 协议时的检查清单
 
 1. 更新 `docs/ipc-protocol.md`。
-2. 同步更新 `bindings/kotlin/`、`bindings/rust/`、`bindings/python/`、`bindings/node/` 的消息处理。
+2. 同步更新已存在的绑定（当前为 `bindings/kotlin/`）的消息处理。
 3. 更新 `docs/generation-prompt.md` 中的协议规范（保持历史一致性）。
 4. 在 `CHANGELOG.md` 中记录协议版本变更。
 5. 更新 `ready` 消息中的 `protocol` 字段。

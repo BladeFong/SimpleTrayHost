@@ -11,6 +11,14 @@ host/simple-tray-host
 *.test
 *.out
 
+# Build outputs
+dist/
+bindings/kotlin/.gradle/
+bindings/kotlin/build/
+bindings/kotlin/.kotlin/
+.idea/
+*.iml
+
 # Agent local symlinks
 .agents/
 

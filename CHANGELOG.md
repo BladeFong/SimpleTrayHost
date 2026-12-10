@@ -4,7 +4,18 @@
 
 ## [Unreleased]
 
-### fix(host): 通知 timeout 上界边界拦截 + setLocale 幂等对齐实际生效语言（审查 #3/#4）
+## [0.1.0] - 2026-12-10
+
+### chore(repo): 开源发布准备
+
+- 新增 MIT `LICENSE`；`README.md` 改为英文主文档，原中文内容整理为 `README.zh-CN.md`。
+- 修正构建命令：`go.mod` 位于 `host/`，所有 `go build` / `go test` 均需在该目录执行。
+- 新增 `.github/workflows/ci.yml`：Windows/macOS/Linux 三平台 `go vet` + `go test`、五个 Release 目标交叉编译、Kotlin 绑定测试。
+- 新增 `.github/workflows/release.yml`：推送 `v*` tag 时构建 `CGO_ENABLED=0` 预编译产物与 `SHA256SUMS.txt` 并创建 GitHub Release。
+- 新增 `bindings/kotlin` 零依赖 Kotlin/JVM 参考绑定（`TrayHost` 客户端 + wire codec + 单元测试 + Gradle wrapper）。
+- 新增 `.gitattributes` 与 `scripts/export-public.sh`：导出公开树时排除内部过程/维护文档；内部 `RELEASING.md` 记录公开发布流程。
+
+### fix(host): 通知 timeout 上界边界拦截 + setLocale 幂等对齐实际生效语言
 
 - **notify timeout 上界（`host/ipc/reader.go`）**：在现有“负数→`INVALID_JSON`”旁新增上界判定，`timeout > math.MaxInt32`（≈24.8 天）同样拒为非致命 `INVALID_JSON`。`Timeout` 为 `*int`（D-Bus `expire_timeout` 为 int32），旧链路仅防下界，大正数会在 `notify_linux.go` 转 int32 时截断回绕为负、绕过负数防御；现统一在协议边界按完整定义域 `[0, MaxInt32]` 校验，平台实现无需再各自防转换截断（单一校验家，与下界对称）。
 - **setLocale 幂等（`host/i18n/resolver.go`）**：`Resolver` 新增 `effectiveLocale` 建模，“实际生效语言”与“显式选中”分离：`StartupLocale()` 现返回定稿真正渲染的语言（选中优先，无选中但默认回退在目录中有表时取默认）。修复“启用 i18n 但未显式选语言、仅靠 `i18n.default` 渲染时，`setLocale` 切到该默认语言因 `state.Locale()` 为空而触发一次逐字相同的无谓原生重建”；现命中幂等 no-op。`docs/ipc-protocol.md` 规则 2 同步明确“当前生效 locale”口径。IPC 协议消息集不变，`ready.protocol` 维持 2。

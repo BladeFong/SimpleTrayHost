@@ -51,6 +51,7 @@ tray.notify("n1", "服务已停止", "后台服务已停止运行。")
   "$schema": "./config.schema.json",
   "icon": "icon.png",
   "iconDark": "icon-dark.png",
+  "leftClick": "first",
   "tooltip": "MyApp 后台服务",
   "menu": [
     { "text": "打开 Web 控制台", "url": "http://127.0.0.1:8080" },
@@ -89,6 +90,18 @@ tray.notify("n1", "服务已停止", "后台服务已停止运行。")
 | `template` | 可选，macOS 上作为模板图应用，由系统按明暗自动渲染。 |
 
 图标缺失或为空不阻塞启动。宿主在 `ready` 之后上报非致命 `RESOURCE_NOT_FOUND`，并在 stderr 记录警告。
+
+### 左键单击
+
+顶层可选字符串字段 `leftClick` 配置托盘图标鼠标左键单点的响应：
+
+| 取值 | 说明 |
+| :--- | :--- |
+| 省略 / `"first"` | 默认，响应顶层菜单中第一个可响应项（跳过分割线、`disabled: true`、纯展示项与子菜单容器）。 |
+| `"none"` | 禁用左键响应。 |
+| `<菜单项 id>` | 响应指定菜单项（普通动作项或复选项，支持子菜单内嵌套项）；未知 id 启动时报致命 `CONFIG_ERROR`。 |
+
+触发语义与点击对应菜单项一致：URL 项在本地调起默认浏览器（不上报 IPC）；普通动作项上报 `click`；复选项本地翻转勾选态后上报带最新 `checked` 的 `click`；目标被禁用时不响应。`"first"` 与 `"none"` 为保留值，不能作为目标 id。该特性在 Windows / Linux 生效；macOS 挂载原生菜单后左键由系统直接展开菜单，忽略 `leftClick` 配置。
 
 ### 多语言
 

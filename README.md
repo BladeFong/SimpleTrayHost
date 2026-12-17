@@ -58,6 +58,7 @@ against the config file's directory first. See
   "$schema": "./config.schema.json",
   "icon": "icon.png",
   "iconDark": "icon-dark.png",
+  "leftClick": "first",
   "tooltip": "MyApp background service",
   "menu": [
     { "text": "Open console", "url": "http://127.0.0.1:8080" },
@@ -98,6 +99,23 @@ remove nodes. This keeps the native tree and the parent's view of it in sync.
 
 A missing or empty icon does not block startup. The host reports a non-fatal `RESOURCE_NOT_FOUND`
 after `ready` and logs a warning to stderr.
+
+### Left click
+
+The optional top-level string field `leftClick` configures the response to a single left-click on the
+tray icon:
+
+| Value | Description |
+| :--- | :--- |
+| omitted / `"first"` | Default. Triggers the first responsive top-level item (skipping separators, `disabled: true` items, display-only items, and submenu containers). |
+| `"none"` | Disables the left-click response. |
+| `<item id>` | Triggers the specified action or checkbox item (nested items are allowed); an unknown id fails startup with a fatal `CONFIG_ERROR`. |
+
+Triggering behaves exactly like clicking the corresponding menu item: URL items open the default
+browser locally (no IPC); action items emit `click`; checkbox items flip locally and emit `click` with
+the new `checked` state; disabled targets are ignored. `"first"` and `"none"` are reserved and cannot
+be used as target ids. This feature works on Windows and Linux; on macOS the status item opens the
+native menu on click and ignores `leftClick`.
 
 ### Localization
 

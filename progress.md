@@ -1,5 +1,12 @@
 # 项目总体进度日志 (Progress Log)
 
+### 2026-12-17 — 托盘图标左键单击响应配置（leftClick）
+
+- 配置模型新增顶层可选 `leftClick`：省略或 `"first"` 默认响应顶层第一个可响应项（跳过分割线、禁用项、纯展示项与子菜单容器）；`"none"` 禁用响应；其余值按菜单项 `id` 指定目标（普通动作项/复选项，支持嵌套）。未知 id 在启动配置校验时报致命 `CONFIG_ERROR`；`"first"`/`"none"` 为保留值。
+- `MenuEngine` 抽取可复用的菜单项激活闭包并新增 `TriggerLeftClick()`：默认与 `"first"` 在 `Build()` 解析首项，显式 id 从 `actions` 索引查找；响应与菜单点击同语义（URL 本地调起浏览器、动作上报 `click`、复选本地翻转并携带最新 `checked`），禁用目标 no-op。
+- `main.go` 注册 `trayIcon.OnClick` 经 `trayState.TriggerLeftClick()` 路由当前生效引擎，`setLocale` 替换引擎后左键仍命中新菜单；`demo.go` 同步接线。Windows/Linux 生效；macOS 挂载菜单后由系统直接展开菜单（库层无独立左键回调），保持原生默认并忽略该配置。
+- 同步 `config.schema.json`、示例配置、中英文 README 与 CHANGELOG；配置/托盘/主程序新增单测覆盖默认首项选择、URL/复选/动作、显式 id/嵌套、`none`、禁用目标、运行期禁用切换、重建与引擎交换；IPC 协议消息集未变。
+
 ### 2026-10-26 — 移除启动期系统语言自动探测，locale 改为纯显式驱动
 
 - 经诊断（中文系统托盘意外显英文）确认：跨平台系统语言探测源参差（Linux/WSL 依赖 `LANG` 环境变量、易在干净/服务/异账户启动上下文落空；macOS `AppleLocale` 实为区域格式非界面语言），且探测落空时静默回退 `i18n.default`、无任何可观测信号。

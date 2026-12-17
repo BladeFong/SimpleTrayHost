@@ -15,7 +15,6 @@ import (
 	"simple-tray-host/config"
 )
 
-
 // triggerClick invokes the internal OnClick callback of a *systray.MenuItem.
 func triggerClick(t *testing.T, item *systray.MenuItem) {
 	t.Helper()
@@ -1214,5 +1213,368 @@ func TestMenuEngine_Concurrency(t *testing.T) {
 
 	if totalClicks == 0 {
 		t.Error("expected non-zero click counts")
+	}
+}
+
+// TestMenuEngine_TriggerLeftClick_DefaultFirstActionable 验证默认左键响应取顶层第一个可响应项，
+// 跳过分割线、禁用项、纯展示项与子菜单容器（不递归进入子菜单）。
+func TestMenuEngine_TriggerLeftClick_DefaultFirstActionable(t *testing.T) {
+	for _, leftClick := range []string{"", config.LeftClickFirst} {
+		t.Run("leftClick="+leftClick, func(t *testing.T) {
+			var clickedID string
+			var clickedCheck *bool
+			callCount := 0
+			onClick := func(actionID string, checked *bool) {
+				clickedID = actionID
+				clickedCheck = checked
+				callCount++
+			}
+
+			cfg := &config.Config{
+				Icon:      "test.png",
+				Tooltip:   "Test",
+				LeftClick: leftClick,
+				Menu: []config.MenuItem{
+					{Text: nil},
+					{ID: "disabled-action", Text: config.StringPtr("Disabled"), Disabled: true},
+					{Text: config.StringPtr("Display Only")},
+					{
+						Text: config.StringPtr("Submenu"),
+						Submenu: []config.MenuItem{
+							{ID: "nested-action", Text: config.StringPtr("Nested")},
+						},
+					},
+					{ID: "first-action", Text: config.StringPtr("First Action")},
+					{ID: "later-action", Text: config.StringPtr("Later Action")},
+				},
+			}
+
+			engine := NewMenuEngine(cfg, onClick)
+			if _, err := engine.Build(); err != nil {
+				t.Fatalf("build failed: %v", err)
+			}
+
+			engine.TriggerLeftClick()
+			if callCount != 1 {
+				t.Fatalf("callCount = %d, want 1", callCount)
+			}
+			if clickedID != "first-action" {
+				t.Errorf("clickedID = %q, want 'first-action'", clickedID)
+			}
+			if clickedCheck != nil {
+				t.Errorf("expected nil checked for action item, got %v", *clickedCheck)
+			}
+		})
+	}
+}
+
+// TestMenuEngine_TriggerLeftClick_DefaultFirstURL 验证默认第一个可响应项为 URL 项时
+// 本地调起浏览器且不上报 IPC。
+func TestMenuEngine_TriggerLeftClick_DefaultFirstURL(t *testing.T) {
+	var launchedURL string
+	restore := SetCommandRunner(func(name string, args ...string) error {
+		if len(args) > 0 {
+			launchedURL = args[len(args)-1]
+		}
+		return nil
+	})
+	defer restore()
+
+	clickCount := 0
+	onClick := func(actionID string, checked *bool) {
+		clickCount++
+	}
+
+	cfg := &config.Config{
+		Icon:    "test.png",
+		Tooltip: "Test",
+		Menu: []config.MenuItem{
+			{Text: config.StringPtr("Disabled Link"), URL: "https://example.com/disabled", Disabled: true},
+			{Text: config.StringPtr("Open Docs"), URL: "https://example.com/docs"},
+			{ID: "later-action", Text: config.StringPtr("Later Action")},
+		},
+	}
+
+	engine := NewMenuEngine(cfg, onClick)
+	if _, err := engine.Build(); err != nil {
+		t.Fatalf("build failed: %v", err)
+	}
+
+	engine.TriggerLeftClick()
+	if launchedURL != "https://example.com/docs" {
+		t.Errorf("launched URL = %q, want 'https://example.com/docs'", launchedURL)
+	}
+	if clickCount != 0 {
+		t.Errorf("expected no IPC click callback for URL item, got %d", clickCount)
+	}
+}
+
+// TestMenuEngine_TriggerLeftClick_DefaultFirstCheckbox 验证默认第一个可响应项为复选项时
+// 本地翻转勾选态并上报最新状态。
+func TestMenuEngine_TriggerLeftClick_DefaultFirstCheckbox(t *testing.T) {
+	var clickedID string
+	var clickedCheck *bool
+	callCount := 0
+	onClick := func(actionID string, checked *bool) {
+		clickedID = actionID
+		clickedCheck = checked
+		callCount++
+	}
+
+	cfg := &config.Config{
+		Icon:    "test.png",
+		Tooltip: "Test",
+		Menu: []config.MenuItem{
+			{ID: "disabled-action", Text: config.StringPtr("Disabled"), Disabled: true},
+			{ID: "auto-start", Text: config.StringPtr("Auto Start"), Checked: config.BoolPtr(false)},
+			{ID: "later-action", Text: config.StringPtr("Later Action")},
+		},
+	}
+
+	engine := NewMenuEngine(cfg, onClick)
+	if _, err := engine.Build(); err != nil {
+		t.Fatalf("build failed: %v", err)
+	}
+
+	engine.TriggerLeftClick()
+	if callCount != 1 {
+		t.Fatalf("callCount = %d, want 1", callCount)
+	}
+	if clickedID != "auto-start" {
+		t.Errorf("clickedID = %q, want 'auto-start'", clickedID)
+	}
+	if clickedCheck == nil || !*clickedCheck {
+		t.Fatalf("expected checked=true, got %v", clickedCheck)
+	}
+	item, ok := engine.GetItem("auto-start")
+	if !ok || item == nil {
+		t.Fatal("auto-start item not found")
+	}
+	if !item.IsChecked() {
+		t.Error("expected native checkbox to be checked after left click")
+	}
+	if chk, ok := engine.GetChecked("auto-start"); !ok || !chk {
+		t.Errorf("GetChecked = (%v, %v), want (true, true)", chk, ok)
+	}
+}
+
+// TestMenuEngine_TriggerLeftClick_ExplicitID 验证通过 id 指定左键目标（含嵌套项）。
+func TestMenuEngine_TriggerLeftClick_ExplicitID(t *testing.T) {
+	t.Run("nested action", func(t *testing.T) {
+		var clickedID string
+		callCount := 0
+		cfg := &config.Config{
+			Icon:      "test.png",
+			Tooltip:   "Test",
+			LeftClick: "nested-action",
+			Menu: []config.MenuItem{
+				{ID: "top-action", Text: config.StringPtr("Top")},
+				{
+					Text: config.StringPtr("Submenu"),
+					Submenu: []config.MenuItem{
+						{ID: "nested-action", Text: config.StringPtr("Nested")},
+					},
+				},
+			},
+		}
+		engine := NewMenuEngine(cfg, func(actionID string, checked *bool) {
+			clickedID = actionID
+			callCount++
+		})
+		if _, err := engine.Build(); err != nil {
+			t.Fatalf("build failed: %v", err)
+		}
+		engine.TriggerLeftClick()
+		if callCount != 1 || clickedID != "nested-action" {
+			t.Fatalf("callCount=%d clickedID=%q, want 1/'nested-action'", callCount, clickedID)
+		}
+	})
+
+	t.Run("checkbox", func(t *testing.T) {
+		var lastCheck *bool
+		cfg := &config.Config{
+			Icon:      "test.png",
+			Tooltip:   "Test",
+			LeftClick: "chk",
+			Menu: []config.MenuItem{
+				{ID: "chk", Text: config.StringPtr("Checkbox"), Checked: config.BoolPtr(false)},
+				{ID: "other", Text: config.StringPtr("Other")},
+			},
+		}
+		engine := NewMenuEngine(cfg, func(actionID string, checked *bool) {
+			lastCheck = checked
+		})
+		if _, err := engine.Build(); err != nil {
+			t.Fatalf("build failed: %v", err)
+		}
+		engine.TriggerLeftClick()
+		if lastCheck == nil || !*lastCheck {
+			t.Fatalf("expected checked=true, got %v", lastCheck)
+		}
+	})
+
+	t.Run("disabled target is noop", func(t *testing.T) {
+		callCount := 0
+		cfg := &config.Config{
+			Icon:      "test.png",
+			Tooltip:   "Test",
+			LeftClick: "disabled-action",
+			Menu: []config.MenuItem{
+				{ID: "disabled-action", Text: config.StringPtr("Disabled"), Disabled: true},
+				{ID: "enabled-action", Text: config.StringPtr("Enabled")},
+			},
+		}
+		engine := NewMenuEngine(cfg, func(actionID string, checked *bool) {
+			callCount++
+		})
+		if _, err := engine.Build(); err != nil {
+			t.Fatalf("build failed: %v", err)
+		}
+		engine.TriggerLeftClick()
+		if callCount != 0 {
+			t.Errorf("expected no click for disabled target, got %d", callCount)
+		}
+	})
+}
+
+// TestMenuEngine_TriggerLeftClick_NoneAndEmptyTargets 验证 none 配置、空菜单及全不可响应菜单均 no-op。
+func TestMenuEngine_TriggerLeftClick_NoneAndEmptyTargets(t *testing.T) {
+	t.Run("none disables response", func(t *testing.T) {
+		callCount := 0
+		cfg := &config.Config{
+			Icon:      "test.png",
+			Tooltip:   "Test",
+			LeftClick: config.LeftClickNone,
+			Menu: []config.MenuItem{
+				{ID: "act", Text: config.StringPtr("Action")},
+			},
+		}
+		engine := NewMenuEngine(cfg, func(actionID string, checked *bool) { callCount++ })
+		if _, err := engine.Build(); err != nil {
+			t.Fatalf("build failed: %v", err)
+		}
+		engine.TriggerLeftClick()
+		if callCount != 0 {
+			t.Errorf("expected no left-click response with none, got %d", callCount)
+		}
+	})
+
+	t.Run("no actionable items", func(t *testing.T) {
+		cfg := &config.Config{
+			Icon:    "test.png",
+			Tooltip: "Test",
+			Menu: []config.MenuItem{
+				{Text: nil},
+				{Text: config.StringPtr("Display Only")},
+				{
+					Text: config.StringPtr("Submenu"),
+					Submenu: []config.MenuItem{
+						{ID: "nested", Text: config.StringPtr("Nested")},
+					},
+				},
+				{ID: "disabled", Text: config.StringPtr("Disabled"), Disabled: true},
+			},
+		}
+		engine := NewMenuEngine(cfg, func(actionID string, checked *bool) {
+			t.Errorf("unexpected click callback for %q", actionID)
+		})
+		if _, err := engine.Build(); err != nil {
+			t.Fatalf("build failed: %v", err)
+		}
+		engine.TriggerLeftClick()
+	})
+
+	t.Run("empty menu", func(t *testing.T) {
+		cfg := &config.Config{
+			Icon:    "test.png",
+			Tooltip: "Test",
+			Menu:    []config.MenuItem{},
+		}
+		engine := NewMenuEngine(cfg, nil)
+		if _, err := engine.Build(); err != nil {
+			t.Fatalf("build failed: %v", err)
+		}
+		engine.TriggerLeftClick()
+	})
+
+	t.Run("nil engine", func(t *testing.T) {
+		var engine *MenuEngine
+		engine.TriggerLeftClick()
+	})
+}
+
+// TestMenuEngine_TriggerLeftClick_FollowsRuntimeDisabled 验证显式目标运行期被禁用后左键 no-op，
+// 重新启用后恢复响应。
+func TestMenuEngine_TriggerLeftClick_FollowsRuntimeDisabled(t *testing.T) {
+	callCount := 0
+	cfg := &config.Config{
+		Icon:      "test.png",
+		Tooltip:   "Test",
+		LeftClick: "act",
+		Menu: []config.MenuItem{
+			{ID: "act", Text: config.StringPtr("Action")},
+		},
+	}
+	engine := NewMenuEngine(cfg, func(actionID string, checked *bool) { callCount++ })
+	if _, err := engine.Build(); err != nil {
+		t.Fatalf("build failed: %v", err)
+	}
+
+	engine.TriggerLeftClick()
+	if callCount != 1 {
+		t.Fatalf("callCount = %d, want 1", callCount)
+	}
+
+	disabled := true
+	if err := engine.UpdateItem("act", nil, nil, &disabled); err != nil {
+		t.Fatalf("disable failed: %v", err)
+	}
+	engine.TriggerLeftClick()
+	if callCount != 1 {
+		t.Errorf("expected no response while disabled, got callCount=%d", callCount)
+	}
+
+	disabled = false
+	if err := engine.UpdateItem("act", nil, nil, &disabled); err != nil {
+		t.Fatalf("enable failed: %v", err)
+	}
+	engine.TriggerLeftClick()
+	if callCount != 2 {
+		t.Errorf("expected response after re-enable, got callCount=%d", callCount)
+	}
+}
+
+// TestMenuEngine_TriggerLeftClick_RebuildResetsTarget 验证重复 Build 会按新配置重新解析左键目标。
+func TestMenuEngine_TriggerLeftClick_RebuildResetsTarget(t *testing.T) {
+	callCount := 0
+	engine := NewMenuEngine(&config.Config{
+		Icon:      "test.png",
+		Tooltip:   "Test",
+		LeftClick: config.LeftClickNone,
+		Menu: []config.MenuItem{
+			{ID: "act", Text: config.StringPtr("Action")},
+		},
+	}, func(actionID string, checked *bool) { callCount++ })
+	if _, err := engine.Build(); err != nil {
+		t.Fatalf("build 1 failed: %v", err)
+	}
+	engine.TriggerLeftClick()
+	if callCount != 0 {
+		t.Fatalf("expected no response with none, got %d", callCount)
+	}
+
+	engine.cfg = &config.Config{
+		Icon:    "test.png",
+		Tooltip: "Test",
+		Menu: []config.MenuItem{
+			{ID: "act", Text: config.StringPtr("Action")},
+		},
+	}
+	if _, err := engine.Build(); err != nil {
+		t.Fatalf("build 2 failed: %v", err)
+	}
+	engine.TriggerLeftClick()
+	if callCount != 1 {
+		t.Errorf("expected response after rebuild with default target, got %d", callCount)
 	}
 }

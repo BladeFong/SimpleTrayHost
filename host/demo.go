@@ -178,6 +178,10 @@ func runDemo() {
 
 	trayIcon := systray.New()
 	logDebug("systray.New() instance created")
+	trayIcon.OnClick(func() {
+		logDebug("tray icon left click -> TriggerLeftClick()")
+		menuEngine.TriggerLeftClick()
+	})
 	notify.RegisterTrayHandler(func(msg ipc.NotifyMsg) error {
 		logDebug(fmt.Sprintf("trayIcon.ShowNotification invoked: title=%q, message=%q, urgency=%s", msg.Title, msg.Body, msg.Urgency))
 		trayIcon.ShowNotification(msg.Title, msg.Body)

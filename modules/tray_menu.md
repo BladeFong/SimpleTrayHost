@@ -40,3 +40,7 @@
 8. **复选框状态隔离与 URL 调起失败透明化告警**：
    - 复选框状态前置隔离：在 `MenuEngine.UpdateItem` 处理 `checked != nil` 时，前置核验目标菜单项是否具有可勾选性（是否存在于 `checkedStates` 中）；若对普通动作项或非勾选项传入 `checked`，立即拒绝并返回导出的 `ErrItemNotCheckable`（主程序对应向父进程应答非致命 `INVALID_JSON`），杜绝属性脏写与类型混淆。
    - 浏览器调起告警：URL 项点击执行 `LaunchBrowser` 失败时，向 `os.Stderr` 捕获并输出格式化 warning 诊断日志，在保持 stdout IPC 纯净的同时提升故障可观测性。
+9. **托盘图标左键单击响应配置（`leftClick`）**：
+   - 配置顶层新增可选字符串字段 `leftClick`：省略或 `"first"`（默认）取顶层菜单中第一个可响应项（跳过分割线、`disabled: true`、纯展示项与子菜单容器）；`"none"` 禁用响应；其他值按菜单项 `id` 定位（普通动作项/复选项，支持嵌套）。未知 id 在配置校验阶段报致命 `CONFIG_ERROR`；`"first"`/`"none"` 为保留值。
+   - 响应复用菜单点击的激活闭包，语义一致：URL 项本地调起默认浏览器（不上报 IPC）、动作项上报 `click`、复选项本地翻转并上报最新 `checked`；目标被禁用时 no-op。`MenuEngine` 维护 `actions` 索引与解析后的 `leftClickAction`，对外提供 `TriggerLeftClick()`。
+   - 宿主经 `trayState.TriggerLeftClick()` 路由当前生效引擎，`setLocale` 原子替换后左键仍作用于新菜单。平台方面：Windows/Linux 经 `gogpu/systray` 的 `OnClick` 触发；macOS 挂载原生菜单后点击由系统直接展开菜单（库层无独立左键回调），保持原生默认行为并忽略该配置。

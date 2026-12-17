@@ -11,12 +11,21 @@ import (
 
 // Sentinel errors for configuration validation.
 var (
-	ErrNilConfig      = errors.New("config is nil")
-	ErrMissingIcon    = errors.New("icon is required")
-	ErrMissingTooltip = errors.New("tooltip is required")
-	ErrMissingMenu    = errors.New("menu is required")
-	ErrDuplicateID    = errors.New("duplicate menu item id")
-	ErrInvalidItem    = errors.New("invalid menu item")
+	ErrNilConfig        = errors.New("config is nil")
+	ErrMissingIcon      = errors.New("icon is required")
+	ErrMissingTooltip   = errors.New("tooltip is required")
+	ErrMissingMenu      = errors.New("menu is required")
+	ErrDuplicateID      = errors.New("duplicate menu item id")
+	ErrInvalidItem      = errors.New("invalid menu item")
+	ErrInvalidLeftClick = errors.New("invalid leftClick target")
+)
+
+// leftClick 配置的保留取值：其余非空值均视为目标菜单项 id。
+const (
+	// LeftClickFirst 触发顶层菜单中的第一个可响应项（省略 leftClick 时的默认行为）。
+	LeftClickFirst = "first"
+	// LeftClickNone 禁用托盘图标左键单击响应。
+	LeftClickNone = "none"
 )
 
 // MenuItem represents a single item in the system tray menu:
@@ -47,13 +56,14 @@ type I18n struct {
 
 // Config represents the full configuration structure for simple-tray-host.
 type Config struct {
-	Schema   string     `json:"$schema,omitempty"`
-	Icon     string     `json:"icon"`
-	IconDark string     `json:"iconDark,omitempty"`
-	Template bool       `json:"template,omitempty"`
-	I18n     *I18n      `json:"i18n,omitempty"`
-	Tooltip  string     `json:"tooltip"`
-	Menu     []MenuItem `json:"menu"`
+	Schema    string     `json:"$schema,omitempty"`
+	Icon      string     `json:"icon"`
+	IconDark  string     `json:"iconDark,omitempty"`
+	Template  bool       `json:"template,omitempty"`
+	LeftClick string     `json:"leftClick,omitempty"`
+	I18n      *I18n      `json:"i18n,omitempty"`
+	Tooltip   string     `json:"tooltip"`
+	Menu      []MenuItem `json:"menu"`
 }
 
 // IsSeparator reports whether the menu item represents a visual separator (Text is null).
@@ -129,6 +139,19 @@ func ValidateConfig(cfg *Config) error {
 	for i := range cfg.Menu {
 		if err := validateMenuItem(&cfg.Menu[i], seenIDs); err != nil {
 			return err
+		}
+	}
+
+	if cfg.LeftClick != "" {
+		if cfg.LeftClick != strings.TrimSpace(cfg.LeftClick) {
+			return fmt.Errorf("%w: %q cannot have leading or trailing whitespace", ErrInvalidLeftClick, cfg.LeftClick)
+		}
+		switch cfg.LeftClick {
+		case LeftClickFirst, LeftClickNone:
+		default:
+			if !seenIDs[cfg.LeftClick] {
+				return fmt.Errorf("%w: menu item %q not found", ErrInvalidLeftClick, cfg.LeftClick)
+			}
 		}
 	}
 

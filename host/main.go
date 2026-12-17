@@ -69,6 +69,17 @@ func (s *trayState) Locale() string {
 	return s.locale
 }
 
+// TriggerLeftClick 经当前生效引擎执行托盘图标左键单击响应；
+// setLocale 原子替换引擎后，左键自动路由到新引擎。
+func (s *trayState) TriggerLeftClick() {
+	s.mu.Lock()
+	engine := s.engine
+	s.mu.Unlock()
+	if engine != nil {
+		engine.TriggerLeftClick()
+	}
+}
+
 // resolveIconPath 解析配置中的图标路径：绝对路径原样返回，相对路径优先基于配置文件所在目录寻址。
 func resolveIconPath(configPath, iconPath string) string {
 	if filepath.IsAbs(iconPath) {
@@ -166,6 +177,11 @@ func main() {
 
 	// 7. 实例化系统托盘并加载图标与元数据
 	trayIcon := systray.New()
+	// 左键单击响应：Windows/Linux 由底层库 OnClick 触发；macOS 挂载菜单后
+	// 左键由系统直接展开菜单（OnClick 不触发），行为保持系统默认
+	trayIcon.OnClick(func() {
+		state.TriggerLeftClick()
+	})
 	notify.RegisterTrayHandler(func(msg ipc.NotifyMsg) error {
 		trayIcon.ShowNotification(msg.Title, msg.Body)
 		return nil

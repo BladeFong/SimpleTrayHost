@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-17
+
+### feat(host): 托盘图标左键单击响应配置（leftClick）
+
+- 配置顶层新增可选 `leftClick` 字段：省略或 `"first"`（默认）响应顶层菜单中第一个可响应项（跳过分割线、`disabled: true` 项、纯展示项与子菜单容器）；`"none"` 禁用响应；其他值按菜单项 `id` 指定目标（普通动作项或复选项，支持子菜单嵌套项）。未知 id 在启动配置校验时报致命 `CONFIG_ERROR`。
+- 响应语义与点击对应菜单项复用同一激活闭包：URL 项本地调起默认浏览器（不上报 IPC）；动作项上报 `click`；复选项本地翻转勾选态并上报带最新 `checked` 的 `click`；目标被禁用时 no-op。
+- 实现落点：`MenuEngine` 缓存菜单项激活闭包并新增 `TriggerLeftClick()`，宿主通过 `trayState.TriggerLeftClick()` 路由当前生效引擎，`setLocale` 原子替换引擎后左键自动作用于新菜单；`demo` 同步接线。
+- 平台差异：Windows（`WM_LBUTTONUP`）/ Linux（SNI `Activate`）生效；macOS 挂载原生菜单后左键由系统直接展开菜单，保持系统默认行为并忽略该配置。
+- 配置 schema、示例配置与中英文 README 同步更新；IPC 协议消息集未变，`ready.protocol` 维持 2。
+
 ## [0.1.0] - 2026-12-10
 
 ### chore(repo): 开源发布准备

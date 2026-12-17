@@ -2,6 +2,7 @@
   "$schema": "./config.schema.json",
   "icon": "icon.png",
   "iconDark": "icon-dark.png",
+  "leftClick": "first",
   "i18n": {
     "dir": "i18n",
     "default": "en-US"

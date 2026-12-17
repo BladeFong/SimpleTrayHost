@@ -24,6 +24,10 @@
       "type": "boolean",
       "description": "Declares the icon asset is a monochrome template design. On macOS the host applies it as a template image which the system renders theme-aware for both light and dark menu bars. No effect on other platforms. Defaults to false"
     },
+    "leftClick": {
+      "type": "string",
+      "description": "Response to a single left-click on the tray icon. Omitted or \"first\" (default) triggers the first responsive top-level menu item (skipping separators, disabled items, display-only items, and submenu containers). \"none\" disables the response. Any other value must be the id of an existing action or checkbox item (URL items have no id and cannot be targeted by id). \"first\" and \"none\" are reserved values. Supported on Windows and Linux; ignored on macOS where the native status item menu opens on click"
+    },
     "i18n": {
       "type": "object",
       "description": "Optional startup-time UI language settings. When present, menu item texts and the top-level tooltip are treated as translation keys resolved against the selected locale resource before the menu is built. When absent, inline texts are used as-is (backward compatible)",

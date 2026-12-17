@@ -49,6 +49,7 @@ func TestLoadConfig_ValidFile(t *testing.T) {
 		"icon": "assets/tray.png",
 		"iconDark": "assets/tray-dark.png",
 		"template": true,
+		"leftClick": "action-top-1",
 		"tooltip": "Tray Host Tooltip",
 		"menu": [
 			{"text": "Visit Web", "url": "https://example.com"},
@@ -81,6 +82,9 @@ func TestLoadConfig_ValidFile(t *testing.T) {
 	}
 	if !cfg.Template {
 		t.Errorf("expected template true, got false")
+	}
+	if cfg.LeftClick != "action-top-1" {
+		t.Errorf("expected leftClick 'action-top-1', got %q", cfg.LeftClick)
 	}
 	if cfg.Tooltip != "Tray Host Tooltip" {
 		t.Errorf("expected tooltip 'Tray Host Tooltip', got %q", cfg.Tooltip)
@@ -224,6 +228,64 @@ func TestValidateConfig_RequiredFields(t *testing.T) {
 				if !errors.Is(err, tc.targetErr) {
 					t.Errorf("expected error wrapping %v, got %v", tc.targetErr, err)
 				}
+			}
+		})
+	}
+}
+
+func TestValidateConfig_LeftClick(t *testing.T) {
+	menu := []config.MenuItem{
+		{Text: nil},
+		{
+			Text: config.StringPtr("Settings"),
+			Submenu: []config.MenuItem{
+				{ID: "nested-action", Text: config.StringPtr("Nested Action")},
+				{ID: "nested-check", Text: config.StringPtr("Nested Checkbox"), Checked: config.BoolPtr(false)},
+			},
+		},
+		{ID: "top-action", Text: config.StringPtr("Top Action")},
+		{ID: "disabled-action", Text: config.StringPtr("Disabled"), Disabled: true},
+	}
+
+	tests := []struct {
+		name      string
+		leftClick string
+		menu      []config.MenuItem
+		targetErr error
+	}{
+		{name: "omitted", leftClick: "", menu: menu, targetErr: nil},
+		{name: "first", leftClick: config.LeftClickFirst, menu: menu, targetErr: nil},
+		{name: "none", leftClick: config.LeftClickNone, menu: menu, targetErr: nil},
+		{name: "top-level action id", leftClick: "top-action", menu: menu, targetErr: nil},
+		{name: "nested action id", leftClick: "nested-action", menu: menu, targetErr: nil},
+		{name: "nested checkbox id", leftClick: "nested-check", menu: menu, targetErr: nil},
+		{name: "disabled action id accepted", leftClick: "disabled-action", menu: menu, targetErr: nil},
+		{name: "unknown id", leftClick: "missing-id", menu: menu, targetErr: config.ErrInvalidLeftClick},
+		{name: "whitespace only", leftClick: "   ", menu: menu, targetErr: config.ErrInvalidLeftClick},
+		{name: "leading whitespace", leftClick: " top-action", menu: menu, targetErr: config.ErrInvalidLeftClick},
+		{name: "trailing whitespace", leftClick: "top-action ", menu: menu, targetErr: config.ErrInvalidLeftClick},
+		{name: "first with empty menu", leftClick: config.LeftClickFirst, menu: []config.MenuItem{}, targetErr: nil},
+		{name: "none with empty menu", leftClick: config.LeftClickNone, menu: []config.MenuItem{}, targetErr: nil},
+		{name: "unknown id with empty menu", leftClick: "missing-id", menu: []config.MenuItem{}, targetErr: config.ErrInvalidLeftClick},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{
+				Icon:      "icon.png",
+				Tooltip:   "tooltip",
+				LeftClick: tc.leftClick,
+				Menu:      tc.menu,
+			}
+			err := config.ValidateConfig(cfg)
+			if tc.targetErr == nil {
+				if err != nil {
+					t.Fatalf("expected no error, got %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, tc.targetErr) {
+				t.Fatalf("expected error wrapping %v, got %v", tc.targetErr, err)
 			}
 		})
 	}

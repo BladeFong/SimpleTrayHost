@@ -65,3 +65,28 @@ func TestWindowsNotifier_Close(t *testing.T) {
 	}
 }
 
+// TestNotificationInfoFlags 验证自定义图标与 urgency 对应的 NIIF 标志选择。
+func TestNotificationInfoFlags(t *testing.T) {
+	tests := []struct {
+		name          string
+		urgency       string
+		hasCustomIcon bool
+		want          uint32
+	}{
+		{name: "normal without icon", urgency: "normal", hasCustomIcon: false, want: niifInfo},
+		{name: "low without icon", urgency: "low", hasCustomIcon: false, want: niifInfo},
+		{name: "empty urgency without icon", urgency: "", hasCustomIcon: false, want: niifInfo},
+		{name: "critical without icon", urgency: "critical", hasCustomIcon: false, want: niifError},
+		{name: "critical uppercase without icon", urgency: "CRITICAL", hasCustomIcon: false, want: niifError},
+		{name: "normal with icon", urgency: "normal", hasCustomIcon: true, want: niifUser | niifLargeIcon},
+		{name: "critical with icon", urgency: "critical", hasCustomIcon: true, want: niifUser | niifLargeIcon},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := notificationInfoFlags(tc.urgency, tc.hasCustomIcon); got != tc.want {
+				t.Errorf("notificationInfoFlags(%q, %v) = 0x%x, want 0x%x", tc.urgency, tc.hasCustomIcon, got, tc.want)
+			}
+		})
+	}
+}

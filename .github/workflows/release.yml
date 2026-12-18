@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -27,6 +28,10 @@ jobs:
           mkdir -p ../dist
           while read -r goos goarch asset; do
             if [ "$GITHUB_REF_NAME" = "v0.1.1" ] && [ "$goos" = "darwin" ]; then
+              echo "skipping ${asset} for ${GITHUB_REF_NAME}"
+              continue
+            fi
+            if [ "$GITHUB_REF_NAME" = "v0.1.2" ] && [ "$goos" != "windows" ]; then
               echo "skipping ${asset} for ${GITHUB_REF_NAME}"
               continue
             fi

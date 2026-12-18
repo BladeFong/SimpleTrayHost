@@ -38,3 +38,7 @@
 6. **Linux D-Bus 惰性连接并发加固（DCL）与通知分发可观测性**：
    - `LinuxNotifier` 采用标准双重检查锁定（DCL）模式与互斥锁保护 `ensureConn()`，彻底消除高并发多协程派发通知时的连接重复建立与句柄竞态；测试用例前置 `dbus.SessionBus()` 探针并在缺失会话总线时 `t.Skipf` 优雅跳过；
    - 可观测性治理：`Dispatcher` 在调用底层 `notifier.Show()` 失败时，向 `os.Stderr` 规范打印警告诊断日志，兼顾 stderr 诊断可观测性与 stdout IPC 纯净度。
+
+7. **Windows 托盘通知 uID 动态探测与标准自定义图标标志**：
+   - 根因：`gogpu/systray` 的 `TrayID` 与 Win32 `uID` 各自独立自增（当前版本分别为 1 与 2），原 `findSystrayWindow()` 硬编码返回 `uid=1`，导致 `Shell_NotifyIconW(NIM_MODIFY)` 失败并回退到无图标的 `NIIF_INFO` 通知，显示蓝色感叹号。
+   - 决策：新增纯 Go `Shell_NotifyIconGetRect` 绑定与 `NOTIFYICONIDENTIFIER` 结构体，在找到本进程 `GoGPUSystrayMsg` 窗口后从 `uID=1` 向上探测实际注册的托盘图标（上限 1024）；自定义图标分支统一使用标准 `NIIF_USER | NIIF_LARGE_ICON` 标志，无图标时保持 `NIIF_INFO`/`NIIF_ERROR` 的 urgency 语义。

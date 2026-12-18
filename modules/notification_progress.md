@@ -1,5 +1,11 @@
 # 系统通知模块进度日志 (Notification Progress Log)
 
+### 2026-12-18 — 修正 Windows 自定义图标通知回退为蓝色感叹号
+
+- 根因：`gogpu/systray` Windows 托盘的 `TrayID`（1）与 Win32 `uID`（2）各自自增，`findSystrayWindow()` 硬编码 `uid=1` 导致 `Shell_NotifyIconW(NIM_MODIFY)` 失败，回退到无图标 `NIIF_INFO` 的 `trayIcon.ShowNotification`，通知显示蓝色感叹号。
+- 修复：`host/notify/notify_windows.go` 新增 `Shell_NotifyIconGetRect` 绑定与 `NOTIFYICONIDENTIFIER` 结构，按本进程 `GoGPUSystrayMsg` 窗口动态探测实际注册 `uID`（1..1024 上限保护）；自定义图标分支统一使用标准 `NIIF_USER | NIIF_LARGE_ICON` 标志，无图标时保持 `NIIF_INFO`/`NIIF_ERROR` 的 urgency 语义；同步更新 Windows 通知测试。
+- Linux D-Bus 直传 `msg.Icon` 路径、macOS 只发送标题正文，均不受该 Win32 托盘窗口 uid 逻辑影响；IPC 协议未变更。
+
 ### 2026-10-19 — 基于审查加固托盘窗口本进程 PID 隔离、降级窗口销毁与 D-Bus DCL
 
 - Windows 窗口本进程隔离与降级注销：托盘窗口查找增加 `GetWindowThreadProcessId` 校验本进程 PID，防止多实例串扰；为 `WindowsNotifier` 实现 `Close()` 方法，在退出时发送 `NIM_DELETE` 并销毁独立隐藏消息窗口，防止幽灵图标与句柄泄漏。

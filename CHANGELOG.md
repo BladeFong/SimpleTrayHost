@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-18
+
+### fix(host): 修正 Windows 自定义图标通知回退为蓝色感叹号
+
+- 根因：`gogpu/systray` 在 Windows 上分配的托盘 `uID` 与 `TrayID` 各自自增（当前版本分别为 2 与 1），`host/notify/notify_windows.go` 的 `findSystrayWindow()` 固定返回 `uid=1`，导致 `Shell_NotifyIconW(NIM_MODIFY)` 失败并回退到不带图标的 `trayIcon.ShowNotification`（`NIIF_INFO`），通知显示为蓝色感叹号。
+- 修复：新增 `Shell_NotifyIconGetRect` 绑定，按本进程 `GoGPUSystrayMsg` 窗口动态探测实际注册的 `uID`（1..1024 上限保护）；自定义图标分支统一使用标准 `NIIF_USER | NIIF_LARGE_ICON` 标志，无图标时仍按 `urgency` 使用 `NIIF_INFO`/`NIIF_ERROR`。
+- 范围：Linux D-Bus 与 macOS 通知路径不受影响，仅 Windows 侧修改；IPC 协议未变更，`ready.protocol` 维持 2。
+
 ## [0.1.1] - 2026-12-17
 
 ### feat(host): 托盘图标左键单击响应配置（leftClick）

@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### fix(host): 修正 Windows 通知左上角图标缺失与通知风暴 HICON 复用
+
+- 移除 `host/dpi_windows.go` 的 `SetCurrentProcessExplicitAppUserModelID("SimpleTrayHost")` 调用：未注册 AUMID 时该声明会使 Windows 11 通知左上角应用身份图标槽位留空；移除后 `hBalloonIcon` 正常显示通知图标。
+- Windows 通知 HICON 改为 GDI+ 文件加载：`GdipCreateBitmapFromFile` → 256×256 缩放 → `GdipCreateHICONFromBitmap`，替代 `CreateIconFromResourceEx` 裸 PNG 解析与 Go 解码像素路径。
+- HICON 管理改为按图标文件路径缓存 `balloonIconCache`：按 `os.Stat` size/mtime 复用同一 HICON，文件变化时才重建并保留旧句柄到 `Close()`，`Close()` 统一 `DestroyIcon`；不再按通知销毁 HICON，解决通知风暴期间图标丢失并避免每条通知重复 GDI+ 启动/缩放开销（取代 0.1.3 中按通知延迟释放的 tracker 机制）。
+- 重写 Windows 通知测试并在 Windows 环境运行通过；连续 8 条通知风暴实测全部 `ack`、小图标与大图标正常显示。IPC 协议未变更，`ready.protocol` 维持 2。
+
 ## [0.1.3] - 2026-12-24
 
 ### fix(host): Windows 高分屏通知图标 HICON 尺寸与生命周期

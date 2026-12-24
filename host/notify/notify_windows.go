@@ -3,9 +3,7 @@
 package notify
 
 import (
-	"bytes"
 	"fmt"
-	"image/png"
 	"os"
 	"strings"
 	"sync"
@@ -43,15 +41,6 @@ const (
 	// 200% 缩放下，32×32 HICON 会使 Shell_NotifyIconW(NIM_MODIFY) 失败并回退到
 	// 系统默认图标；256×256 可被接受且在高分屏下清晰。
 	balloonIconSize = 256
-
-	// balloonIconReleaseGrace 是在通知超时之外额外保留 HICON 的宽限时间，
-	// 覆盖系统通知退场动画，避免 toast 尚未完全消失时图标句柄已被销毁。
-	balloonIconReleaseGrace = time.Second
-
-	// balloonIconMinKeepAlive 是 timeout > 0 时 HICON 的最小保活时长。
-	// Windows 忽略 uTimeoutOrVersion，toast 实际展示时长由系统控制，
-	// 短 timeout 仍须保证图标在系统展示期间存活。
-	balloonIconMinKeepAlive = 30 * time.Second
 )
 
 var (
@@ -65,12 +54,26 @@ var (
 	procDefWindowProcW           = user32.NewProc("DefWindowProcW")
 	procDestroyWindow            = user32.NewProc("DestroyWindow")
 	procGetModuleHandleW         = kernel32.NewProc("GetModuleHandleW")
-	procCreateIconFromResourceEx = user32.NewProc("CreateIconFromResourceEx")
 	procDestroyIcon              = user32.NewProc("DestroyIcon")
 	procFindWindowExW            = user32.NewProc("FindWindowExW")
 	procGetWindowThreadProcessId = user32.NewProc("GetWindowThreadProcessId")
 
 	procShellNotifyIconGetRect = shell32.NewProc("Shell_NotifyIconGetRect")
+
+	gdiplus                         = windows.NewLazySystemDLL("gdiplus.dll")
+	procGdiplusStartup              = gdiplus.NewProc("GdiplusStartup")
+	procGdiplusShutdown             = gdiplus.NewProc("GdiplusShutdown")
+	procGdipCreateBitmapFromFile    = gdiplus.NewProc("GdipCreateBitmapFromFile")
+	procGdipCreateBitmapFromScan0   = gdiplus.NewProc("GdipCreateBitmapFromScan0")
+	procGdipGetImageGraphicsContext = gdiplus.NewProc("GdipGetImageGraphicsContext")
+	procGdipSetInterpolationMode    = gdiplus.NewProc("GdipSetInterpolationMode")
+	procGdipSetPixelOffsetMode      = gdiplus.NewProc("GdipSetPixelOffsetMode")
+	procGdipSetCompositingQuality   = gdiplus.NewProc("GdipSetCompositingQuality")
+	procGdipSetSmoothingMode        = gdiplus.NewProc("GdipSetSmoothingMode")
+	procGdipDrawImageRectI          = gdiplus.NewProc("GdipDrawImageRectI")
+	procGdipDeleteGraphics          = gdiplus.NewProc("GdipDeleteGraphics")
+	procGdipDisposeImage            = gdiplus.NewProc("GdipDisposeImage")
+	procGdipCreateHICONFromBitmap   = gdiplus.NewProc("GdipCreateHICONFromBitmap")
 )
 
 type notifyIconData struct {
@@ -124,7 +127,7 @@ type WindowsNotifier struct {
 	hwnd        uintptr
 	uid         uint32
 	iconCreated bool
-	icons       balloonIconTracker
+	icons       balloonIconCache
 }
 
 // NewWindowsNotifier 创建 WindowsNotifier 实例。
@@ -269,113 +272,82 @@ func notificationInfoFlags(urgency string, hasCustomIcon bool) uint32 {
 	return niifInfo
 }
 
-// balloonIconKey 标识承载气泡通知的托盘图标目标。
-type balloonIconKey struct {
-	hwnd uintptr
-	uid  uint32
+type cachedBalloonIcon struct {
+	hicon   uintptr
+	modTime time.Time
+	size    int64
 }
 
-type balloonIconLease struct {
-	hicon uintptr
-	timer *time.Timer
+// balloonIconCache 按图标文件路径缓存 HICON，在进程生命周期内复用：
+//   - 直到同一路径文件内容（size/mtime）变化前，后续通知共享同一个 HICON；
+//   - 文件变化时创建新 HICON，旧句柄保留到 Close（可能仍被已展示通知引用）；
+//   - 所有句柄在 Close() 时统一 DestroyIcon，进程退出时由系统兜底回收。
+type balloonIconCache struct {
+	mu      sync.Mutex
+	entries map[string]cachedBalloonIcon
+	retired []uintptr
 }
 
-// balloonIconReleaseDelay 返回通知结束后延迟释放 HICON 的时长。
-// 返回 0 表示常驻通知（timeout=0），不自动释放，保留到被同一目标的新通知取代或 Close。
-// timeout > 0 时至少保活 balloonIconMinKeepAlive，因为 Windows 忽略 uTimeoutOrVersion，
-// 实际展示时长由系统控制，不能仅按 msg.Timeout 提前释放。
-func balloonIconReleaseDelay(timeout *int) time.Duration {
-	timeoutMs := DefaultTimeoutMs
-	if timeout != nil {
-		timeoutMs = *timeout
+func (c *balloonIconCache) get(path string) (uintptr, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, fmt.Errorf("stat icon %q: %w", path, err)
 	}
-	if timeoutMs <= 0 {
-		// 协议入口已拒绝负数；直接调用时按常驻处理，宁可延后释放也不提前销毁。
-		return 0
+	if info.IsDir() {
+		return 0, fmt.Errorf("icon path %q is a directory", path)
 	}
-	delay := time.Duration(timeoutMs)*time.Millisecond + balloonIconReleaseGrace
-	return max(delay, balloonIconMinKeepAlive)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if entry, ok := c.entries[path]; ok &&
+		entry.size == info.Size() && entry.modTime.Equal(info.ModTime()) {
+		return entry.hicon, nil
+	}
+
+	hicon, err := createHICONFromPNGFile(path)
+	if err != nil {
+		return 0, err
+	}
+	if c.entries == nil {
+		c.entries = make(map[string]cachedBalloonIcon)
+	}
+	if old, ok := c.entries[path]; ok && old.hicon != 0 {
+		c.retired = append(c.retired, old.hicon)
+	}
+	c.entries[path] = cachedBalloonIcon{
+		hicon:   hicon,
+		modTime: info.ModTime(),
+		size:    info.Size(),
+	}
+	return hicon, nil
 }
 
-// balloonIconTracker 跟踪已发出的气泡通知 HICON 句柄，确保 toast 展示期间句柄存活：
-//   - timeout > 0：在 timeout + balloonIconReleaseGrace 后销毁，且不少于 balloonIconMinKeepAlive；
-//   - timeout == 0：常驻通知，不设自动释放，保留到同一托盘目标收到新通知或 Close；
-//   - 同一托盘目标收到新通知时，旧句柄立即销毁（旧气泡已被新气泡取代）；
-//   - Close 时停止全部定时器并销毁剩余句柄，避免常驻/长超时通知长期占用句柄。
-type balloonIconTracker struct {
-	mu     sync.Mutex
-	leases map[balloonIconKey]balloonIconLease
-}
-
-// replace 登记本次成功通知的 HICON 并安排延迟释放，同时释放同一目标上被取代的旧句柄。
-// hicon 为 0 表示本次通知无自定义图标，仅释放旧句柄。
-func (t *balloonIconTracker) replace(key balloonIconKey, hicon uintptr, timeout *int) {
-	delay := balloonIconReleaseDelay(timeout)
-
-	t.mu.Lock()
-	if t.leases == nil {
-		t.leases = make(map[balloonIconKey]balloonIconLease)
-	}
-	old, hasOld := t.leases[key]
-	if hasOld {
-		delete(t.leases, key)
-		if old.timer != nil {
-			old.timer.Stop()
+func (c *balloonIconCache) close() {
+	c.mu.Lock()
+	handles := make([]uintptr, 0, len(c.entries)+len(c.retired))
+	for _, entry := range c.entries {
+		if entry.hicon != 0 {
+			handles = append(handles, entry.hicon)
 		}
 	}
-	if hicon != 0 {
-		lease := balloonIconLease{hicon: hicon}
-		if delay > 0 {
-			lease.timer = time.AfterFunc(delay, func() {
-				t.releaseExpired(key, hicon)
-			})
-		}
-		t.leases[key] = lease
-	}
-	t.mu.Unlock()
+	handles = append(handles, c.retired...)
+	c.entries = nil
+	c.retired = nil
+	c.mu.Unlock()
 
-	if hasOld && old.hicon != 0 {
-		procDestroyIcon.Call(old.hicon)
+	for _, hicon := range handles {
+		procDestroyIcon.Call(hicon)
 	}
 }
 
-// releaseExpired 在延迟定时器到期时销毁对应句柄；若句柄已被新通知取代或 Close 回收则跳过。
-func (t *balloonIconTracker) releaseExpired(key balloonIconKey, hicon uintptr) {
-	t.mu.Lock()
-	lease, ok := t.leases[key]
-	if !ok || lease.hicon != hicon {
-		t.mu.Unlock()
-		return
-	}
-	delete(t.leases, key)
-	t.mu.Unlock()
-
-	procDestroyIcon.Call(hicon)
-}
-
-// close 停止全部延迟释放定时器并销毁尚未释放的图标句柄。
-func (t *balloonIconTracker) close() {
-	t.mu.Lock()
-	leases := t.leases
-	t.leases = nil
-	t.mu.Unlock()
-
-	for _, lease := range leases {
-		if lease.timer != nil {
-			lease.timer.Stop()
-		}
-		if lease.hicon != 0 {
-			procDestroyIcon.Call(lease.hicon)
-		}
-	}
-}
-
-func showOnTrayWindow(hwnd uintptr, uid uint32, msg ipc.NotifyMsg, icons *balloonIconTracker) error {
+func showOnTrayWindow(hwnd uintptr, uid uint32, msg ipc.NotifyMsg, icons *balloonIconCache) error {
 	nid := notifyIconData{
-		cbSize: uint32(unsafe.Sizeof(notifyIconData{})),
-		hWnd:   hwnd,
-		uID:    uid,
-		uFlags: nifInfo,
+		cbSize:            uint32(unsafe.Sizeof(notifyIconData{})),
+		hWnd:              hwnd,
+		uID:               uid,
+		uFlags:            nifInfo,
+		uTimeoutOrVersion: 5000,
 	}
 
 	if msg.Title != "" {
@@ -402,25 +374,17 @@ func showOnTrayWindow(hwnd uintptr, uid uint32, msg ipc.NotifyMsg, icons *balloo
 
 	var hballoon uintptr
 	if msg.Icon != "" {
-		if data, err := os.ReadFile(msg.Icon); err == nil {
-			if _, err := png.Decode(bytes.NewReader(data)); err == nil {
-				if hicon, err := createHICONFromPNG(data); err == nil && hicon != 0 {
-					hballoon = hicon
-					nid.hBalloonIcon = hicon
-				}
-			}
+		if hicon, err := icons.get(msg.Icon); err == nil && hicon != 0 {
+			hballoon = hicon
+			nid.hBalloonIcon = hicon
 		}
 	}
 	nid.dwInfoFlags = notificationInfoFlags(msg.Urgency, hballoon != 0)
 
 	ret, _, _ := procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
 	if ret == 0 {
-		if hballoon != 0 {
-			procDestroyIcon.Call(hballoon)
-		}
 		return fmt.Errorf("Shell_NotifyIconW NIM_MODIFY on tray window failed")
 	}
-	icons.replace(balloonIconKey{hwnd: hwnd, uid: uid}, hballoon, msg.Timeout)
 	return nil
 }
 
@@ -431,7 +395,8 @@ func (n *WindowsNotifier) Show(msg ipc.NotifyMsg) error {
 	// a) 严格遵照 msg.Urgency 设置 dwInfoFlags (critical -> niifError, normal -> niifInfo)；
 	// b) 触发系统级醒目警报音效与错误/通知角标；
 	// c) 绝不创建幽灵托盘占位或导致托盘图标被覆盖隐藏。
-	if hwnd, uid := findSystrayWindow(); hwnd != 0 {
+	hwnd, uid := findSystrayWindow()
+	if hwnd != 0 {
 		if err := showOnTrayWindow(hwnd, uid, msg, &n.icons); err == nil {
 			return nil
 		}
@@ -450,10 +415,11 @@ func (n *WindowsNotifier) Show(msg ipc.NotifyMsg) error {
 	}
 
 	nid := notifyIconData{
-		cbSize: uint32(unsafe.Sizeof(notifyIconData{})),
-		hWnd:   n.hwnd,
-		uID:    n.uid,
-		uFlags: nifInfo,
+		cbSize:            uint32(unsafe.Sizeof(notifyIconData{})),
+		hWnd:              n.hwnd,
+		uID:               n.uid,
+		uFlags:            nifInfo,
+		uTimeoutOrVersion: 5000,
 	}
 
 	if msg.Title != "" {
@@ -480,13 +446,9 @@ func (n *WindowsNotifier) Show(msg ipc.NotifyMsg) error {
 
 	var hballoon uintptr
 	if msg.Icon != "" {
-		if data, err := os.ReadFile(msg.Icon); err == nil {
-			if _, err := png.Decode(bytes.NewReader(data)); err == nil {
-				if hicon, err := createHICONFromPNG(data); err == nil && hicon != 0 {
-					hballoon = hicon
-					nid.hBalloonIcon = hicon
-				}
-			}
+		if hicon, err := n.icons.get(msg.Icon); err == nil && hicon != 0 {
+			hballoon = hicon
+			nid.hBalloonIcon = hicon
 		}
 	}
 	nid.dwInfoFlags = notificationInfoFlags(msg.Urgency, hballoon != 0)
@@ -504,24 +466,19 @@ func (n *WindowsNotifier) Show(msg ipc.NotifyMsg) error {
 		}
 	}
 	if ret == 0 {
-		if hballoon != 0 {
-			procDestroyIcon.Call(hballoon)
-		}
 		return fmt.Errorf("Shell_NotifyIconW failed")
 	}
 	n.iconCreated = true
-	n.icons.replace(balloonIconKey{hwnd: n.hwnd, uid: n.uid}, hballoon, msg.Timeout)
-
 	return nil
 }
 
-// Close 释放 WindowsNotifier 占用的 Win32 消息窗口与通知图标句柄。
+// Close 释放 WindowsNotifier 占用的 Win32 消息窗口与缓存的通知图标句柄。
 func (n *WindowsNotifier) Close() error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
 	if n.hwnd == 0 {
-		// 托盘窗口挂接路径不持有独立窗口，仍需回收其延迟释放的图标句柄。
+		// 托盘窗口挂接路径不持有独立窗口，仍需回收缓存的通知图标句柄。
 		n.icons.close()
 		return nil
 	}
@@ -542,21 +499,122 @@ func (n *WindowsNotifier) Close() error {
 	return nil
 }
 
-func createHICONFromPNG(data []byte) (uintptr, error) {
-	if len(data) == 0 {
-		return 0, fmt.Errorf("empty icon data")
+// GDI+ Flat API 启动结构与常量（与 gdiplusflat.h 对应）。
+type gdiplusStartupInput struct {
+	gdiplusVersion           uint32
+	debugEventCallback       uintptr
+	suppressBackgroundThread int32
+	suppressExternalCodecs   int32
+}
+
+type gdiplusStartupOutput struct {
+	notificationHook   uintptr
+	notificationUnhook uintptr
+}
+
+const (
+	gdiplusPixelFormat32bppARGB = 0x0026200A
+
+	gdiplusInterpolationModeHighQualityBicubic = 7
+	gdiplusPixelOffsetModeHighQuality          = 2
+	gdiplusCompositingQualityHighQuality       = 2
+	gdiplusSmoothingModeHighQuality            = 2
+)
+
+func gdiplusStatus(r1 uintptr) int32 {
+	return int32(uint32(r1))
+}
+
+// createHICONFromPNGFile 使用 GDI+ 从 PNG 文件加载并按 256×256 生成 HICON，
+// 调用链与 参考实现保持一致（GdipCreateBitmapFromFile → 缩放 → GdipCreateHICONFromBitmap）。
+func createHICONFromPNGFile(path string) (uintptr, error) {
+	pathUTF16, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, fmt.Errorf("invalid icon path: %w", err)
 	}
-	ret, _, _ := procCreateIconFromResourceEx.Call(
-		uintptr(unsafe.Pointer(&data[0])),
-		uintptr(len(data)),
-		1,               // fIcon = TRUE
-		0x00030000,      // dwVer = 0x00030000
-		balloonIconSize, // cxDesired
-		balloonIconSize, // cyDesired
-		0,               // lrDefaultColor
-	)
-	if ret == 0 {
-		return 0, fmt.Errorf("CreateIconFromResourceEx failed")
+
+	var token uintptr
+	startupInput := gdiplusStartupInput{gdiplusVersion: 1}
+	var startupOutput gdiplusStartupOutput
+	if status := gdiplusStatus(func() uintptr {
+		r1, _, _ := procGdiplusStartup.Call(
+			uintptr(unsafe.Pointer(&token)),
+			uintptr(unsafe.Pointer(&startupInput)),
+			uintptr(unsafe.Pointer(&startupOutput)),
+		)
+		return r1
+	}()); status != 0 {
+		return 0, fmt.Errorf("GdiplusStartup failed: status=%d", status)
 	}
-	return ret, nil
+	defer procGdiplusShutdown.Call(token)
+
+	var srcBitmap uintptr
+	if status := gdiplusStatus(func() uintptr {
+		r1, _, _ := procGdipCreateBitmapFromFile.Call(
+			uintptr(unsafe.Pointer(pathUTF16)),
+			uintptr(unsafe.Pointer(&srcBitmap)),
+		)
+		return r1
+	}()); status != 0 || srcBitmap == 0 {
+		return 0, fmt.Errorf("GdipCreateBitmapFromFile failed: status=%d", status)
+	}
+	defer procGdipDisposeImage.Call(srcBitmap)
+
+	var dstBitmap uintptr
+	if status := gdiplusStatus(func() uintptr {
+		r1, _, _ := procGdipCreateBitmapFromScan0.Call(
+			balloonIconSize,
+			balloonIconSize,
+			balloonIconSize*4,
+			gdiplusPixelFormat32bppARGB,
+			0,
+			uintptr(unsafe.Pointer(&dstBitmap)),
+		)
+		return r1
+	}()); status != 0 || dstBitmap == 0 {
+		return 0, fmt.Errorf("GdipCreateBitmapFromScan0(target) failed: status=%d", status)
+	}
+	defer procGdipDisposeImage.Call(dstBitmap)
+
+	var graphics uintptr
+	if status := gdiplusStatus(func() uintptr {
+		r1, _, _ := procGdipGetImageGraphicsContext.Call(
+			dstBitmap,
+			uintptr(unsafe.Pointer(&graphics)),
+		)
+		return r1
+	}()); status != 0 || graphics == 0 {
+		return 0, fmt.Errorf("GdipGetImageGraphicsContext failed: status=%d", status)
+	}
+	defer procGdipDeleteGraphics.Call(graphics)
+
+	procGdipSetInterpolationMode.Call(graphics, gdiplusInterpolationModeHighQualityBicubic)
+	procGdipSetPixelOffsetMode.Call(graphics, gdiplusPixelOffsetModeHighQuality)
+	procGdipSetCompositingQuality.Call(graphics, gdiplusCompositingQualityHighQuality)
+	procGdipSetSmoothingMode.Call(graphics, gdiplusSmoothingModeHighQuality)
+	if status := gdiplusStatus(func() uintptr {
+		r1, _, _ := procGdipDrawImageRectI.Call(
+			graphics,
+			srcBitmap,
+			0,
+			0,
+			balloonIconSize,
+			balloonIconSize,
+		)
+		return r1
+	}()); status != 0 {
+		return 0, fmt.Errorf("GdipDrawImageRectI failed: status=%d", status)
+	}
+
+	var hicon uintptr
+	if status := gdiplusStatus(func() uintptr {
+		r1, _, _ := procGdipCreateHICONFromBitmap.Call(
+			dstBitmap,
+			uintptr(unsafe.Pointer(&hicon)),
+		)
+		return r1
+	}()); status != 0 || hicon == 0 {
+		return 0, fmt.Errorf("GdipCreateHICONFromBitmap failed: status=%d", status)
+	}
+	return hicon, nil
 }

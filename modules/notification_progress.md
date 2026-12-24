@@ -1,5 +1,11 @@
 # 系统通知模块进度日志 (Notification Progress Log)
 
+### 2026-12-24 — 修正 Windows 通知左上角图标缺失与通知风暴 HICON 复用
+
+- 根因：`host/dpi_windows.go` 对未注册的 AUMID `"SimpleTrayHost"` 调用 `SetCurrentProcessExplicitAppUserModelID`，Windows 11 因而按未注册应用身份解析通知左上角槽位并显示为空；移除该调用后 `hBalloonIcon` 正常显示小图标/大图标。
+- HICON 创建改为 GDI+ 文件加载（`GdipCreateBitmapFromFile` → 256×256 → `GdipCreateHICONFromBitmap`），替代 `CreateIconFromResourceEx` 裸 PNG 解析；新增按图标路径的 `balloonIconCache`（`os.Stat` size/mtime 校验），同路径通知复用同一 HICON，文件变化重建并保留旧句柄到 `Close()`，取消按通知销毁和原 tracker 定时释放机制，解决通知风暴图标丢失与重复 GDI+ 启动/缩放开销。
+- 重写 `host/notify/notify_windows_test.go` 覆盖 GDI+ 创建、缓存复用/刷新、无窗口 Close 清理与并发访问；Windows 环境测试全部通过；使用集成端测试脚本连续发送 8 条通知风暴，全部 `ack` 且通知小/大图标正常。IPC 协议未变更。
+
 ### 2026-12-24 — Windows 通知图标高 DPI/生命周期修复与 macOS 通知图标支持
 
 - Windows（`host/notify/notify_windows.go`）：`createHICONFromPNG` 由 32×32 改为 256×256，修复 PerMonitorV2 + 200% 缩放下 `Shell_NotifyIconW(NIM_MODIFY)` 失败（1462）与 toast 图标模糊；新增 `balloonIconTracker` 按 `(hwnd, uid)` 管理 HICON，`timeout > 0` 延迟到 `max(timeout+1s, 30s)` 释放，`timeout == 0` 保留至目标替换或 `Close()`，替换/失败/`Close()` 路径及时释放；保留动态 `uID` 探测与 `NIIF_USER | NIIF_LARGE_ICON`。

@@ -49,3 +49,7 @@
 9. **macOS 通知图标与纯 Go ObjC FFI**：
    - 原 `osascript display notification` 不支持图标参数，`msg.Icon` 被忽略；darwin 平台分支改用 `UNUserNotificationCenter` + `UNNotificationAttachment`，把 `msg.Icon` 本地文件作为附件交给系统（系统接管附件文件生命周期，无 HICON 类句柄问题）。
    - 通过 `goffi` 调用 ObjC runtime/Foundation/UserNotifications 并构造 Blocks 回调（新文件 `host/notify/notify_darwin_objc.go`），保持零 CGO；未打包 `.app` 返回错误，授权/投递 5 秒超时并清理 Go 侧回调上下文，图标附件失败降级为无图标通知；App Bundle/签名/授权由使用方负责。
+
+10. **Windows 通知左上角图标 AUMID 移除、GDI+ 文件加载与 HICON 路径缓存**：
+   - 未注册 AUMID 的便携宿主调用 `SetCurrentProcessExplicitAppUserModelID` 会让 Windows 11 通知左上角应用身份槽位留空；移除该声明后，旧气球通知的 `hBalloonIcon` 正常作为通知图标展示。
+   - HICON 创建改为从文件路径走 GDI+（`GdipCreateBitmapFromFile` → 缩放 256×256 → `GdipCreateHICONFromBitmap`）；按路径缓存（`os.Stat` size/mtime 校验）复用同一 HICON，文件变化才重建并保留旧句柄到 `Close()`，由 `Close()` 统一销毁，替代第 8 条的逐通知延迟释放机制，避免通知风暴期间旧句柄过早失效和每条通知重复 GDI+ 开销。

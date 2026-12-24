@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-24
+
 ### fix(host): Windows 高分屏通知图标 HICON 尺寸与生命周期
 
 - `createHICONFromPNG` 的 `cxDesired`/`cyDesired` 由 32×32 改为 256×256：在 PerMonitorV2 DPI 感知 + 200% 缩放下，32×32 HICON 会使 `Shell_NotifyIconW(NIM_MODIFY)` 返回失败（GetLastError=1462）并回退到无图标通知，256×256 可正常展示且清晰。

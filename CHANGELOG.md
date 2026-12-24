@@ -10,6 +10,7 @@
 - Windows 通知 HICON 改为 GDI+ 文件加载：`GdipCreateBitmapFromFile` → 256×256 缩放 → `GdipCreateHICONFromBitmap`，替代 `CreateIconFromResourceEx` 裸 PNG 解析与 Go 解码像素路径。
 - HICON 管理改为按图标文件路径缓存 `balloonIconCache`：按 `os.Stat` size/mtime 复用同一 HICON，文件变化时才重建并保留旧句柄到 `Close()`，`Close()` 统一 `DestroyIcon`；不再按通知销毁 HICON，解决通知风暴期间图标丢失并避免每条通知重复 GDI+ 启动/缩放开销（取代 0.1.3 中按通知延迟释放的 tracker 机制）。
 - 重写 Windows 通知测试并在 Windows 环境运行通过；连续 8 条通知风暴实测全部 `ack`、小图标与大图标正常显示。IPC 协议未变更，`ready.protocol` 维持 2。
+- Release 工作流在目标版本 Release 已存在时改用 `gh release upload --clobber` 覆盖同版本资产，支持不升版本重跑构建。
 
 ## [0.1.3] - 2026-12-24
 

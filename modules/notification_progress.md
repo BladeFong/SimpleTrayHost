@@ -1,5 +1,11 @@
 # 系统通知模块进度日志 (Notification Progress Log)
 
+### 2026-12-24 — Windows 通知图标高 DPI/生命周期修复与 macOS 通知图标支持
+
+- Windows（`host/notify/notify_windows.go`）：`createHICONFromPNG` 由 32×32 改为 256×256，修复 PerMonitorV2 + 200% 缩放下 `Shell_NotifyIconW(NIM_MODIFY)` 失败（1462）与 toast 图标模糊；新增 `balloonIconTracker` 按 `(hwnd, uid)` 管理 HICON，`timeout > 0` 延迟到 `max(timeout+1s, 30s)` 释放，`timeout == 0` 保留至目标替换或 `Close()`，替换/失败/`Close()` 路径及时释放；保留动态 `uID` 探测与 `NIIF_USER | NIIF_LARGE_ICON`。
+- macOS（`host/notify/notify_darwin.go`、`host/notify/notify_darwin_objc.go`）：以 `UNUserNotificationCenter` + `UNNotificationAttachment` 替代 `osascript`，`msg.Icon` 本地文件作为附件；纯 Go ObjC/Blocks FFI（`goffi` 提升为直接依赖，零 CGO）；未打包 `.app` 返回错误，授权/投递 5 秒超时并清理回调上下文；图标附件失败输出 warning 后降级投递无图标通知；Bundle/签名/授权由使用方负责。
+- 测试更新：`host/notify/notify_windows_test.go`、`host/notify/notify_darwin_test.go` 补充 256×256、延迟释放/常驻/替换/`Close()`/并发、ObjC/Blocks FFI、未打包错误与图标降级等用例；Linux `notify` 测试与 Windows/macOS 交叉编译、vet 通过，真机运行需对应平台验证。IPC 协议未变更。
+
 ### 2026-12-18 — 修正 Windows 自定义图标通知回退为蓝色感叹号
 
 - 根因：`gogpu/systray` Windows 托盘的 `TrayID`（1）与 Win32 `uID`（2）各自自增，`findSystrayWindow()` 硬编码 `uid=1` 导致 `Shell_NotifyIconW(NIM_MODIFY)` 失败，回退到无图标 `NIIF_INFO` 的 `trayIcon.ShowNotification`，通知显示蓝色感叹号。

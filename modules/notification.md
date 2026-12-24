@@ -42,3 +42,10 @@
 7. **Windows 托盘通知 uID 动态探测与标准自定义图标标志**：
    - 根因：`gogpu/systray` 的 `TrayID` 与 Win32 `uID` 各自独立自增（当前版本分别为 1 与 2），原 `findSystrayWindow()` 硬编码返回 `uid=1`，导致 `Shell_NotifyIconW(NIM_MODIFY)` 失败并回退到无图标的 `NIIF_INFO` 通知，显示蓝色感叹号。
    - 决策：新增纯 Go `Shell_NotifyIconGetRect` 绑定与 `NOTIFYICONIDENTIFIER` 结构体，在找到本进程 `GoGPUSystrayMsg` 窗口后从 `uID=1` 向上探测实际注册的托盘图标（上限 1024）；自定义图标分支统一使用标准 `NIIF_USER | NIIF_LARGE_ICON` 标志，无图标时保持 `NIIF_INFO`/`NIIF_ERROR` 的 urgency 语义。
+
+8. **Windows 高 DPI 通知图标与 HICON 生命周期管理**：
+   - 根因：`host/dpi_windows.go` 声明 PerMonitorV2 DPI 感知后，200% 缩放 + 32×32 HICON 会使 `Shell_NotifyIconW(NIM_MODIFY)` 返回错误 1462，随后回退无图标 `NIIF_INFO` 通知；即使调用成功，`Shell_NotifyIconW` 返回后立即 `DestroyIcon` 也会导致 toast 不显示或提前消失，HICON 必须在展示期间保持存活。
+   - 决策：`createHICONFromPNG` 使用 256×256 目标尺寸（高分屏清晰且不触发尺寸校验失败）；新增 `balloonIconTracker` 按 `(hwnd, uid)` 跟踪 HICON：`timeout > 0` 在 `max(timeout+1s, 30s)` 后释放（30 秒下限覆盖系统实际 toast 展示时长），`timeout == 0` 常驻保留到同一目标被替换或 `Close()`，替换/失败/`Close()` 路径及时释放且锁保护只销毁一次。
+9. **macOS 通知图标与纯 Go ObjC FFI**：
+   - 原 `osascript display notification` 不支持图标参数，`msg.Icon` 被忽略；darwin 平台分支改用 `UNUserNotificationCenter` + `UNNotificationAttachment`，把 `msg.Icon` 本地文件作为附件交给系统（系统接管附件文件生命周期，无 HICON 类句柄问题）。
+   - 通过 `goffi` 调用 ObjC runtime/Foundation/UserNotifications 并构造 Blocks 回调（新文件 `host/notify/notify_darwin_objc.go`），保持零 CGO；未打包 `.app` 返回错误，授权/投递 5 秒超时并清理 Go 侧回调上下文，图标附件失败降级为无图标通知；App Bundle/签名/授权由使用方负责。

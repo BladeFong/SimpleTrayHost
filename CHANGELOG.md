@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+### fix(host): Windows 高分屏通知图标 HICON 尺寸与生命周期
+
+- `createHICONFromPNG` 的 `cxDesired`/`cyDesired` 由 32×32 改为 256×256：在 PerMonitorV2 DPI 感知 + 200% 缩放下，32×32 HICON 会使 `Shell_NotifyIconW(NIM_MODIFY)` 返回失败（GetLastError=1462）并回退到无图标通知，256×256 可正常展示且清晰。
+- 新增 `balloonIconTracker` 按 `(hwnd, uid)` 管理通知 HICON：`timeout > 0` 在 `max(timeout+1s, 30s)` 后销毁；`timeout == 0` 视为常驻，保留至同一目标被新通知替换或 `Close()`；同一目标收到新通知时立即释放被取代旧句柄，发送失败路径立即释放，保证 toast 展示期间句柄存活并避免句柄泄漏。
+- 保持既有动态 `uID` 探测与 `NIIF_USER | NIIF_LARGE_ICON` 逻辑；补充 Windows 通知测试。
+
+### feat(host): macOS 通知支持自定义图标附件
+
+- `host/notify/notify_darwin.go` 改用 `UNUserNotificationCenter` + `UNNotificationAttachment`：将 `msg.Icon` 本地文件作为通知附件展示；`msg.ID` 非空时作为 request identifier，空时生成唯一 identifier；未打包 `.app`（无 `CFBundleIdentifier`）返回错误；授权/投递带 5 秒超时并清理回调上下文；图标附件失败按 `icon` 尽力而为语义输出 stderr 警告并继续投递无图标通知。
+- 新增 `host/notify/notify_darwin_objc.go` 纯 Go ObjC/Blocks FFI 桥接，保持零 CGO；`github.com/go-webgpu/goffi` 提升为直接依赖。
+- App Bundle、签名与通知授权由使用方负责；补充 macOS 通知测试。IPC 协议未变更，`ready.protocol` 维持 2。
+
 ## [0.1.2] - 2026-12-18
 
 ### fix(host): 修正 Windows 自定义图标通知回退为蓝色感叹号

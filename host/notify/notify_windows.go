@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -37,6 +38,20 @@ const (
 	// maxNotifyIconUIDProbe 限制 Shell_NotifyIconGetRect 探测 uID 的上限，
 	// 正常情况下托盘图标的 uID 很小（如 2），避免异常环境下无界循环。
 	maxNotifyIconUIDProbe = 1024
+
+	// balloonIconSize 是气泡通知 HICON 的期望边长。在 PerMonitorV2 DPI 感知与
+	// 200% 缩放下，32×32 HICON 会使 Shell_NotifyIconW(NIM_MODIFY) 失败并回退到
+	// 系统默认图标；256×256 可被接受且在高分屏下清晰。
+	balloonIconSize = 256
+
+	// balloonIconReleaseGrace 是在通知超时之外额外保留 HICON 的宽限时间，
+	// 覆盖系统通知退场动画，避免 toast 尚未完全消失时图标句柄已被销毁。
+	balloonIconReleaseGrace = time.Second
+
+	// balloonIconMinKeepAlive 是 timeout > 0 时 HICON 的最小保活时长。
+	// Windows 忽略 uTimeoutOrVersion，toast 实际展示时长由系统控制，
+	// 短 timeout 仍须保证图标在系统展示期间存活。
+	balloonIconMinKeepAlive = 30 * time.Second
 )
 
 var (
@@ -109,6 +124,7 @@ type WindowsNotifier struct {
 	hwnd        uintptr
 	uid         uint32
 	iconCreated bool
+	icons       balloonIconTracker
 }
 
 // NewWindowsNotifier 创建 WindowsNotifier 实例。
@@ -253,7 +269,108 @@ func notificationInfoFlags(urgency string, hasCustomIcon bool) uint32 {
 	return niifInfo
 }
 
-func showOnTrayWindow(hwnd uintptr, uid uint32, msg ipc.NotifyMsg) error {
+// balloonIconKey 标识承载气泡通知的托盘图标目标。
+type balloonIconKey struct {
+	hwnd uintptr
+	uid  uint32
+}
+
+type balloonIconLease struct {
+	hicon uintptr
+	timer *time.Timer
+}
+
+// balloonIconReleaseDelay 返回通知结束后延迟释放 HICON 的时长。
+// 返回 0 表示常驻通知（timeout=0），不自动释放，保留到被同一目标的新通知取代或 Close。
+// timeout > 0 时至少保活 balloonIconMinKeepAlive，因为 Windows 忽略 uTimeoutOrVersion，
+// 实际展示时长由系统控制，不能仅按 msg.Timeout 提前释放。
+func balloonIconReleaseDelay(timeout *int) time.Duration {
+	timeoutMs := DefaultTimeoutMs
+	if timeout != nil {
+		timeoutMs = *timeout
+	}
+	if timeoutMs <= 0 {
+		// 协议入口已拒绝负数；直接调用时按常驻处理，宁可延后释放也不提前销毁。
+		return 0
+	}
+	delay := time.Duration(timeoutMs)*time.Millisecond + balloonIconReleaseGrace
+	return max(delay, balloonIconMinKeepAlive)
+}
+
+// balloonIconTracker 跟踪已发出的气泡通知 HICON 句柄，确保 toast 展示期间句柄存活：
+//   - timeout > 0：在 timeout + balloonIconReleaseGrace 后销毁，且不少于 balloonIconMinKeepAlive；
+//   - timeout == 0：常驻通知，不设自动释放，保留到同一托盘目标收到新通知或 Close；
+//   - 同一托盘目标收到新通知时，旧句柄立即销毁（旧气泡已被新气泡取代）；
+//   - Close 时停止全部定时器并销毁剩余句柄，避免常驻/长超时通知长期占用句柄。
+type balloonIconTracker struct {
+	mu     sync.Mutex
+	leases map[balloonIconKey]balloonIconLease
+}
+
+// replace 登记本次成功通知的 HICON 并安排延迟释放，同时释放同一目标上被取代的旧句柄。
+// hicon 为 0 表示本次通知无自定义图标，仅释放旧句柄。
+func (t *balloonIconTracker) replace(key balloonIconKey, hicon uintptr, timeout *int) {
+	delay := balloonIconReleaseDelay(timeout)
+
+	t.mu.Lock()
+	if t.leases == nil {
+		t.leases = make(map[balloonIconKey]balloonIconLease)
+	}
+	old, hasOld := t.leases[key]
+	if hasOld {
+		delete(t.leases, key)
+		if old.timer != nil {
+			old.timer.Stop()
+		}
+	}
+	if hicon != 0 {
+		lease := balloonIconLease{hicon: hicon}
+		if delay > 0 {
+			lease.timer = time.AfterFunc(delay, func() {
+				t.releaseExpired(key, hicon)
+			})
+		}
+		t.leases[key] = lease
+	}
+	t.mu.Unlock()
+
+	if hasOld && old.hicon != 0 {
+		procDestroyIcon.Call(old.hicon)
+	}
+}
+
+// releaseExpired 在延迟定时器到期时销毁对应句柄；若句柄已被新通知取代或 Close 回收则跳过。
+func (t *balloonIconTracker) releaseExpired(key balloonIconKey, hicon uintptr) {
+	t.mu.Lock()
+	lease, ok := t.leases[key]
+	if !ok || lease.hicon != hicon {
+		t.mu.Unlock()
+		return
+	}
+	delete(t.leases, key)
+	t.mu.Unlock()
+
+	procDestroyIcon.Call(hicon)
+}
+
+// close 停止全部延迟释放定时器并销毁尚未释放的图标句柄。
+func (t *balloonIconTracker) close() {
+	t.mu.Lock()
+	leases := t.leases
+	t.leases = nil
+	t.mu.Unlock()
+
+	for _, lease := range leases {
+		if lease.timer != nil {
+			lease.timer.Stop()
+		}
+		if lease.hicon != 0 {
+			procDestroyIcon.Call(lease.hicon)
+		}
+	}
+}
+
+func showOnTrayWindow(hwnd uintptr, uid uint32, msg ipc.NotifyMsg, icons *balloonIconTracker) error {
 	nid := notifyIconData{
 		cbSize: uint32(unsafe.Sizeof(notifyIconData{})),
 		hWnd:   hwnd,
@@ -294,15 +411,16 @@ func showOnTrayWindow(hwnd uintptr, uid uint32, msg ipc.NotifyMsg) error {
 			}
 		}
 	}
-	if hballoon != 0 {
-		defer procDestroyIcon.Call(hballoon)
-	}
 	nid.dwInfoFlags = notificationInfoFlags(msg.Urgency, hballoon != 0)
 
 	ret, _, _ := procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
 	if ret == 0 {
+		if hballoon != 0 {
+			procDestroyIcon.Call(hballoon)
+		}
 		return fmt.Errorf("Shell_NotifyIconW NIM_MODIFY on tray window failed")
 	}
+	icons.replace(balloonIconKey{hwnd: hwnd, uid: uid}, hballoon, msg.Timeout)
 	return nil
 }
 
@@ -314,7 +432,7 @@ func (n *WindowsNotifier) Show(msg ipc.NotifyMsg) error {
 	// b) 触发系统级醒目警报音效与错误/通知角标；
 	// c) 绝不创建幽灵托盘占位或导致托盘图标被覆盖隐藏。
 	if hwnd, uid := findSystrayWindow(); hwnd != 0 {
-		if err := showOnTrayWindow(hwnd, uid, msg); err == nil {
+		if err := showOnTrayWindow(hwnd, uid, msg, &n.icons); err == nil {
 			return nil
 		}
 	}
@@ -371,9 +489,6 @@ func (n *WindowsNotifier) Show(msg ipc.NotifyMsg) error {
 			}
 		}
 	}
-	if hballoon != 0 {
-		defer procDestroyIcon.Call(hballoon)
-	}
 	nid.dwInfoFlags = notificationInfoFlags(msg.Urgency, hballoon != 0)
 
 	action := uintptr(nimModify)
@@ -388,11 +503,14 @@ func (n *WindowsNotifier) Show(msg ipc.NotifyMsg) error {
 			ret, _, _ = procShellNotifyIconW.Call(action, uintptr(unsafe.Pointer(&nid)))
 		}
 	}
-	if ret != 0 {
-		n.iconCreated = true
-	} else {
+	if ret == 0 {
+		if hballoon != 0 {
+			procDestroyIcon.Call(hballoon)
+		}
 		return fmt.Errorf("Shell_NotifyIconW failed")
 	}
+	n.iconCreated = true
+	n.icons.replace(balloonIconKey{hwnd: n.hwnd, uid: n.uid}, hballoon, msg.Timeout)
 
 	return nil
 }
@@ -403,6 +521,8 @@ func (n *WindowsNotifier) Close() error {
 	defer n.mu.Unlock()
 
 	if n.hwnd == 0 {
+		// 托盘窗口挂接路径不持有独立窗口，仍需回收其延迟释放的图标句柄。
+		n.icons.close()
 		return nil
 	}
 
@@ -418,6 +538,7 @@ func (n *WindowsNotifier) Close() error {
 
 	_, _, _ = procDestroyWindow.Call(n.hwnd)
 	n.hwnd = 0
+	n.icons.close()
 	return nil
 }
 
@@ -428,11 +549,11 @@ func createHICONFromPNG(data []byte) (uintptr, error) {
 	ret, _, _ := procCreateIconFromResourceEx.Call(
 		uintptr(unsafe.Pointer(&data[0])),
 		uintptr(len(data)),
-		1,          // fIcon = TRUE
-		0x00030000, // dwVer = 0x00030000
-		32,         // cxDesired
-		32,         // cyDesired
-		0,          // lrDefaultColor
+		1,               // fIcon = TRUE
+		0x00030000,      // dwVer = 0x00030000
+		balloonIconSize, // cxDesired
+		balloonIconSize, // cyDesired
+		0,               // lrDefaultColor
 	)
 	if ret == 0 {
 		return 0, fmt.Errorf("CreateIconFromResourceEx failed")

@@ -1,20 +1,15 @@
 # Releasing
 
-The public repository is an exported tree, not the internal development repository. Internal
-maintainer documents (`RELEASING.md`, `AGENTS.md`) and process documents (`progress.md`,
-`task_plan.md`, `findings.md`, `modules/`, `docs/code-review*`, `docs/superpowers/`,
-`docs/generation-prompt.md`) must not be published. They are listed in `.gitattributes` with
-`export-ignore`, so `git archive` omits them.
+本仓库是公开的 canonical 仓库，开发文档与过程文档随仓库一起维护；不再使用“导出公开树”流程。
 
-## Prerequisites
+## 前置条件
 
-- All changes committed in the development repository.
-- `go test ./...` passes in `host/`.
-- `bindings/kotlin/` Gradle tests pass.
-- A GitHub repository exists (default assumption in this document:
-  `https://github.com/BladeFong/SimpleTrayHost`).
+- 所有改动已提交到 `main`；
+- `host/` 下 `go test ./...` 通过；
+- `bindings/kotlin/` 下 Gradle 测试通过；
+- GitHub 远端为 `origin`（`https://github.com/BladeFong/SimpleTrayHost.git`）。
 
-## 1. Test
+## 1. 测试
 
 ```bash
 cd host
@@ -24,55 +19,27 @@ cd ../bindings/kotlin
 ./gradlew test
 ```
 
-## 2. Export the public tree
+## 2. 提交
+
+在 `main` 上提交变更：
 
 ```bash
-cd /path/to/development/repository
-scripts/export-public.sh /tmp/simple-tray-host-public
+git switch main
+git add <具体文件路径>
+git commit -m "提交信息"
+git push origin main
 ```
 
-The destination must be empty and outside the repository. Review the exported tree:
+## 3. 打标签并发布
+
+发布前确认 `CHANGELOG.md` 已有对应版本日期段。Release 工作流在推送 `v*` 标签时触发：
 
 ```bash
-find /tmp/simple-tray-host-public -maxdepth 2 -type f | sort
+git tag -a vX.Y.Z -m "vX.Y.Z"
+git push origin vX.Y.Z
 ```
 
-It must contain `LICENSE`, `README.md`, `README.zh-CN.md`, `host/`, `bindings/kotlin/`,
-`resources/`, `docs/ipc-protocol.md`, and `.github/workflows/`. It must not contain
-`progress.md`, `task_plan.md`, `findings.md`, `modules/`, or review reports.
-
-## 3. Publish the initial tree
-
-If the public repository is new:
-
-```bash
-cd /tmp/simple-tray-host-public
-git init
-git add .
-git commit -m "chore: initial public release"
-git branch -M main
-git remote add origin https://github.com/BladeFong/SimpleTrayHost.git
-git push -u origin main
-```
-
-For later releases, copy the new export over the public checkout, review the diff, commit, and push.
-
-Do not push the internal repository directly: its history contains internal process documents even
-if the current tree does not.
-
-## 4. Tag and release
-
-Before tagging, make sure `CHANGELOG.md` has a dated section for the version (for the first release,
-`## [0.1.0] - 2026-12-10`) and that `[Unreleased]` is empty. The release workflow runs on any `v*`
-tag:
-
-```bash
-cd /tmp/simple-tray-host-public
-git tag -a v0.1.0 -m "v0.1.0"
-git push origin v0.1.0
-```
-
-The workflow builds these assets with `CGO_ENABLED=0`:
+工作流使用 `CGO_ENABLED=0` 构建：
 
 - `simple-tray-host-windows-amd64.exe`
 - `simple-tray-host-linux-amd64`
@@ -81,14 +48,15 @@ The workflow builds these assets with `CGO_ENABLED=0`:
 - `simple-tray-host-darwin-arm64`
 - `SHA256SUMS.txt`
 
-## 5. Verify
+如需覆盖同版本资产，可手动运行 Release 工作流并使用 `workflow_dispatch`；已有 Release 会通过 `gh release upload --clobber` 更新。
 
-- The Release contains all six assets.
-- `sha256sum -c SHA256SUMS.txt` passes after downloading the binaries.
-- The tag points at the intended commit.
-- `README.md` still references the correct repository URL and CI badge.
+## 4. 验证
 
-## Versioning
+- Release 包含全部预期资产；
+- 下载后 `sha256sum -c SHA256SUMS.txt` 通过；
+- 标签指向预期提交；
+- README 中的仓库地址与 CI badge 正确。
 
-Use semantic versioning. `ready.protocol` is part of the public contract; adding a message is a
-minor version, changing existing semantics is a major version.
+## 版本约定
+
+遵循语义化版本。`ready.protocol` 是公开契约的一部分：新增消息为次版本，改变既有语义为主版本。

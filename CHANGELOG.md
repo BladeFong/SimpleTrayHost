@@ -2,7 +2,11 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式（条目标题采用 Conventional Commits 风格变体），版本号遵循语义化版本。
 
-## [Unreleased]
+## [0.1.4] - 2026-12-26
+
+### chore(release): Windows 产物改用 .bin 后缀
+
+- Windows 构建产物由 `simple-tray-host-windows-amd64.exe` 改为 `simple-tray-host-windows-amd64.bin`，避免在集成方绿色运行包中被用户直接双击运行；它仍是 PE 可执行文件，集成方需通过完整路径以子进程方式启动。
 
 ### feat(host): Windows 可选 WinRT Toast 通知路径（--aumid）
 

@@ -268,6 +268,10 @@ Ship the host inside the application's private runtime directory and create a sh
 main application. When spawning it on Windows, use `CREATE_NO_WINDOW` (or an equivalent
 no-console flag) so no terminal window flashes.
 
+Windows release artifacts use the `.bin` suffix so they cannot be launched by double-clicking. They
+are still PE executables; spawn them by full path as a child process (for example with
+`ProcessBuilder` or `CreateProcess`).
+
 ## Building and testing
 
 All commands run from the `host` directory because that is where `go.mod` lives.
@@ -279,7 +283,7 @@ cd host
 go build -trimpath -ldflags "-s -w" -o ../bin/simple-tray-host .
 
 # Cross-compile
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../bin/simple-tray-host.exe .
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../bin/simple-tray-host-windows-amd64.bin .
 CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../bin/simple-tray-host-linux-amd64 .
 CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o ../bin/simple-tray-host-darwin-arm64 .
 

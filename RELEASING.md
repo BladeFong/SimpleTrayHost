@@ -41,12 +41,14 @@ git push origin vX.Y.Z
 
 工作流使用 `CGO_ENABLED=0` 构建：
 
-- `simple-tray-host-windows-amd64.exe`
+- `simple-tray-host-windows-amd64.bin`
 - `simple-tray-host-linux-amd64`
 - `simple-tray-host-linux-arm64`
 - `simple-tray-host-darwin-amd64`
 - `simple-tray-host-darwin-arm64`
 - `SHA256SUMS.txt`
+
+Windows 产物使用 `.bin` 后缀，避免用户在绿色运行包中直接双击运行；它仍是 PE 可执行文件，集成方需以完整路径通过子进程方式启动（如 `ProcessBuilder` 或 `CreateProcess`）。
 
 如需覆盖同版本资产，可手动运行 Release 工作流并使用 `workflow_dispatch`；已有 Release 会通过 `gh release upload --clobber` 更新。
 

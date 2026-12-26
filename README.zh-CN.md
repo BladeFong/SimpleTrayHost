@@ -235,6 +235,8 @@ Rust、Python、Node.js 绑定尚未提供。协议很小且稳定，欢迎贡�
 
 把宿主放进应用的私有运行时目录，安装包只为业务主程序创建快捷方式。Windows 上拉起子进程时使用 `CREATE_NO_WINDOW`（或等价的无控制台标志），避免闪出黑色命令行窗口。
 
+Windows 发布产物使用 `.bin` 后缀，避免被直接双击运行；它仍是 PE 可执行文件，集成方需通过完整路径以子进程方式启动（如 `ProcessBuilder` 或 `CreateProcess`）。
+
 ## 编译与测试
 
 所有命令在 `host` 目录执行（`go.mod` 位于此处）。
@@ -246,7 +248,7 @@ cd host
 go build -trimpath -ldflags "-s -w" -o ../bin/simple-tray-host .
 
 # 交叉编译
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../bin/simple-tray-host.exe .
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../bin/simple-tray-host-windows-amd64.bin .
 CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../bin/simple-tray-host-linux-amd64 .
 CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o ../bin/simple-tray-host-darwin-arm64 .
 

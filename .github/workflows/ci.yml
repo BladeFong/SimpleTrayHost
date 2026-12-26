@@ -44,7 +44,7 @@ jobs:
         include:
           - goos: windows
             goarch: amd64
-            asset: simple-tray-host-windows-amd64.exe
+            asset: simple-tray-host-windows-amd64.bin
           - goos: linux
             goarch: amd64
             asset: simple-tray-host-linux-amd64

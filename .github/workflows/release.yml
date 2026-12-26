@@ -31,7 +31,7 @@ jobs:
             GOOS="$goos" GOARCH="$goarch" \
               go build -trimpath -ldflags "-s -w" -o "../dist/${asset}" .
           done <<'EOF'
-          windows amd64 simple-tray-host-windows-amd64.exe
+          windows amd64 simple-tray-host-windows-amd64.bin
           linux amd64 simple-tray-host-linux-amd64
           linux arm64 simple-tray-host-linux-arm64
           darwin amd64 simple-tray-host-darwin-amd64

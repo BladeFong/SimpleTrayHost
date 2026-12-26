@@ -10,7 +10,16 @@
 
 ## 传输层
 
-宿主由父进程通过 `ProcessBuilder` / `subprocess.Popen` / `Command::new` 等方式启动，通过命令行参数 `--config <path>` 指定配置文件路径。
+宿主由父进程通过 `ProcessBuilder` / `subprocess.Popen` / `Command::new` 等方式启动。
+
+| 启动参数 | 必需 | 说明 |
+| :--- | :--- | :--- |
+| `--config <path>` | 是 | 指定配置文件路径。 |
+| `--locale <tag>` | 否 | 启动期 UI 语言标签（BCP47），优先于 `config.i18n.locale`，仅在启用 i18n 时生效。 |
+| `--aumid <AppUserModelID>` | 否 | 仅 Windows 生效：传入非空值时 `notify` 使用 WinRT `ToastNotificationManager`；未传或 WinRT 调用失败时回退经典 `Shell_NotifyIconW`。其他平台忽略该参数。 |
+
+`--aumid` 只改变 Windows 的通知后端，不改变任何 IPC 消息格式、`ack` 语义或协议版本（`ready.protocol` 仍为 2）。AUMID/快捷方式注册与通知点击激活由集成方负责；AUMID 必须已注册，未注册或错误的 AUMID 可能被 WinRT 接受但不显示通知，宿主无法可靠识别并回退。宿主不实现 Windows App SDK `AppNotificationManager`。
+
 双方通过 **stdin（父 → 宿主）** 和 **stdout（宿主 → 父）** 交换单行 JSON 消息（以 `\n` 分隔，统一 UTF-8 编码）。stderr 保留给宿主自身日志。
 
 ---
@@ -38,7 +47,7 @@
 
 | 字段 | 必填 | 说明 |
 | :--- | :--- | :--- |
-| `id` | 是 | 通知唯一标识，用于回执关联与系统通知原位更新（如 Linux D-Bus `replacesId`） |
+| `id` | 是 | 通知唯一标识，用于回执关联与系统通知原位更新（如 Linux D-Bus `replacesId`；Windows WinRT Toast 路径映射为 Tag 并落在固定 Group，超长时由宿主截断并附加稳定哈希） |
 | `title` | 是 | 通知标题 |
 | `body` | 是 | 通知正文 |
 | `icon` | 否 | 通知大图标的**文件系统绝对路径**（尽力而为渲染，不支持或不存在时自动降级） |
@@ -46,6 +55,8 @@
 | `timeout` | 否 | 毫秒，0 表示不自动消失，默认 5000 |
 
 *注：通知大图标的生成与缓存生命周期由业务端全权负责，宿主仅以只读方式加载。*
+
+*Windows 通知后端*：默认使用经典 `Shell_NotifyIconW` 气泡通知；启动时传入非空 `--aumid` 时改用 WinRT `ToastNotificationManager`，调用失败回退经典路径。该选择仅影响 Windows 平台，`notify` 消息字段与 `ack` 语义不变。
 
 #### `update` — 定向更新菜单项属性
 父进程更新已存在的菜单项的展示文本/Summary、勾选状态（Checked）或置灰禁用状态（Disabled）。仅做原地属性微调，不改变菜单树结构。

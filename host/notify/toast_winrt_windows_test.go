@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 
@@ -200,7 +201,7 @@ func TestShowWinRTToast_ThreadApartmentPairing(t *testing.T) {
 			defer cleanup()
 
 			for i := 0; i < calls; i++ {
-				err := showWinRTToast(badAUMID, "<toast/>", "tag", "group")
+				err := showWinRTToast(badAUMID, "<toast/>", "tag", "group", nil)
 				if err == nil {
 					t.Fatal("内嵌 NUL 的 AUMID 应使 showWinRTToast 返回错误")
 				}
@@ -281,6 +282,75 @@ func readToastHString(t *testing.T, v *iToastNotification2, accessor uintptr) st
 
 // TestWinRT_SetTagAndGroupRoundTrip 在真实 ToastNotification 上回读 Tag / Group，
 // 锁定 IToastNotification2 vtable 槽位与业务写入一致，并确认归一化后的 Tag 可被平台完整回读。
+// readToastExpirationTicks 通过 IToastNotification.ExpirationTime getter 读取平台保存的
+// Windows.Foundation.DateTime 刻度；未设置时返回 ok=false。
+func readToastExpirationTicks(t *testing.T, toast *toastNotification) (int64, bool) {
+	t.Helper()
+	itf, err := toast.QueryInterface(ole.NewGUID(iidToastNotification))
+	if err != nil {
+		t.Fatalf("查询 IToastNotification 失败: %v", err)
+	}
+	if itf != nil {
+		defer itf.Release()
+	}
+	v := (*iToastNotification)(unsafe.Pointer(itf))
+	var ref *iReferenceDateTime
+	hr, _, _ := syscall.SyscallN(
+		v.VTable().GetExpirationTime,
+		uintptr(unsafe.Pointer(v)),
+		uintptr(unsafe.Pointer(&ref)),
+	)
+	if hr != 0 {
+		t.Fatalf("读取 ExpirationTime 失败: hr=0x%08X", uint32(hr))
+	}
+	if ref == nil {
+		return 0, false
+	}
+	defer ref.Release()
+	var ticks int64
+	hr, _, _ = syscall.SyscallN(
+		ref.VTable().GetValue,
+		uintptr(unsafe.Pointer(ref)),
+		uintptr(unsafe.Pointer(&ticks)),
+	)
+	if hr != 0 {
+		t.Fatalf("读取 IReference<DateTime>.Value 失败: hr=0x%08X", uint32(hr))
+	}
+	return ticks, true
+}
+
+// TestWinRT_SetExpirationTimeRoundTrip 在真实 ToastNotification 上验证 ExpirationTime
+// 写入与回读，锁定 IToastNotification vtable 槽位与 PropertyValue.CreateDateTime 封装。
+func TestWinRT_SetExpirationTimeRoundTrip(t *testing.T) {
+	withWinRTThread(t)
+	toast := newWinRTToastForTest(t)
+	defer toast.Release()
+
+	cases := []struct {
+		name string
+		when time.Time
+	}{
+		{"UTC 精确到秒", time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)},
+		{"UTC 精确到 100ns", time.Date(2030, 1, 1, 0, 0, 0, 123456700, time.UTC)},
+		{"非 UTC 时区转换", time.Date(2026, 12, 27, 20, 0, 0, 0, time.FixedZone("UTC+8", 8*3600))},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := toast.setExpirationTime(tc.when); err != nil {
+				t.Fatalf("setExpirationTime(%v): %v", tc.when, err)
+			}
+			got, ok := readToastExpirationTicks(t, toast)
+			if !ok {
+				t.Fatal("ExpirationTime 未设置成功")
+			}
+			want := toWinRTDateTime(tc.when)
+			if got != want {
+				t.Errorf("ExpirationTime 刻度 = %d, want %d", got, want)
+			}
+		})
+	}
+}
+
 func TestWinRT_SetTagAndGroupRoundTrip(t *testing.T) {
 	cases := []struct {
 		name  string

@@ -1,5 +1,10 @@
 # IPC 模块进度日志 (IPC Progress Log)
 
+### 2026-12-26 — notify.expireAfter 与协议 v3
+
+- IPC 协议版本升至 `3`：`notify` 新增可选 `expireAfter` 字段（毫秒，非负且不超过 `MaxInt32`），用于 Windows WinRT Toast 操作中心停留时长；省略或 `0` 保持系统默认，其他平台与经典路径忽略。
+- 协议解析增加 `expireAfter` 负数/上界校验并返回非致命 `INVALID_JSON`；同步协议文档、Kotlin 绑定与测试。
+
 ### 2026-10-19 — 基于审查加固通知超时负数边界防御
 
 - 通知超时负数防御：在 `host/ipc/reader.go` 的 `TypeNotify` 消息解析中增加负数超时拦截，遇到非法负数即刻向父进程发送非致命 `INVALID_JSON` 错误并拦截派发，杜绝跨平台底层无符号整数转换溢出。

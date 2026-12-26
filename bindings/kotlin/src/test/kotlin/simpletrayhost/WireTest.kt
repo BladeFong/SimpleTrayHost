@@ -14,13 +14,14 @@ class WireTest {
                 "id" to "n1",
                 "body" to "line\n\"quoted\"\\path",
                 "timeout" to 5000,
+                "expireAfter" to 60000,
                 "checked" to true,
                 "icon" to null,
             ),
         )
 
         assertEquals(
-            """{"type":"notify","id":"n1","body":"line\n\"quoted\"\\path","timeout":5000,"checked":true}""",
+            """{"type":"notify","id":"n1","body":"line\n\"quoted\"\\path","timeout":5000,"expireAfter":60000,"checked":true}""",
             json,
         )
     }
@@ -28,8 +29,8 @@ class WireTest {
     @Test
     fun decodesReady() {
         assertEquals(
-            TrayHost.Event.Ready(123L, 2),
-            Wire.decode("""{"type":"ready","pid":123,"protocol":2}"""),
+            TrayHost.Event.Ready(123L, 3),
+            Wire.decode("""{"type":"ready","pid":123,"protocol":3}"""),
         )
     }
 

@@ -5,8 +5,8 @@
 - **架构原则**：在**配置完全驱动**架构下，托盘菜单结构与子菜单层级跳转完全由宿主在本地 UI 处理，不向上层上报；同时支持父进程对已存在菜单项属性（Summary 摘要、Checked 勾选状态、Disabled 禁用状态）进行轻量定向微调。
 - **详细设计规格**：参见专用模块设计文档 [`docs/superpowers/specs/2026-10-16-ipc-design.md`](../docs/superpowers/specs/2026-10-16-ipc-design.md)。
 - **消息集规范**：
-  - 父 → 宿主：`notify`, `update`（定向属性微调）, `shutdown`。
-  - 宿主 → 父：`ready`, `click`（动作项点击，勾选类附带最新 checked 状态）, `ack`（确认 notify 与 update）, `error`。
+  - 父 → 宿主：`notify`（protocol v3 新增可选 `expireAfter`）, `update`（定向属性微调）, `setLocale`（protocol v2 语言切换）, `shutdown`。
+  - 宿主 → 父：`ready`, `click`（动作项点击，勾选类附带最新 checked 状态）, `ack`（确认 notify、update 与 setLocale）, `error`。
 - **背压控制**：stdout 采用独立缓冲队列（容量 256）与专用写入协程，满时阻塞保序，杜绝丢包。
 - **单行限制与容错**：单行不超过 64KB，统一 UTF-8，自动剔除 Windows `\r` 兼容 CRLF，超限行自动排空自愈。
 
@@ -34,3 +34,6 @@
 6. **通知超时负数防御校验**：
    - 痛点与成因：协议定义通知 `timeout` 为可选非负毫秒数，若父进程传入负数（如 `-1`），在 Win32 等无符号整数平台会发生 `uint32` 强转下溢，引发超时逻辑紊乱。
    - 决策与规范：在 `TypeNotify` 解析中增加 `msg.Timeout != nil && *msg.Timeout < 0` 严格校验，若违反应答非致命 `INVALID_JSON` 并拦截向派发器投递，保证底层无符号超时转换绝对安全。
+7. **协议 v3 通知操作中心停留时长字段**：
+   - `notify` 新增可选 `expireAfter`（毫秒，非负且不超过 `MaxInt32`），与 `timeout` 分离；`ProtocolVersion` 升至 `3`，旧版父进程省略字段保持兼容。
+   - 字段仅由 Windows WinRT Toast 后端映射为 `ExpirationTime`，其他平台与经典路径忽略。

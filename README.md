@@ -158,15 +158,16 @@ maximum line length is 64 KiB. stderr is reserved for host logs.
 
 | Type | Example | Notes |
 | :--- | :--- | :--- |
-| `notify` | `{"type":"notify","id":"n1","title":"Stopped","body":"Service stopped.","urgency":"critical","timeout":5000}` | `id`, `title`, `body` required. `urgency`: `low`/`normal`/`critical`. `timeout` in ms; `0` means no auto-dismiss. Replies `ack`. |
+| `notify` | `{"type":"notify","id":"n1","title":"Stopped","body":"Service stopped.","urgency":"critical","timeout":5000}` | `id`, `title`, `body` required. `urgency`: `low`/`normal`/`critical`. `timeout` in ms; `0` means no auto-dismiss. Optional `expireAfter` (ms, protocol v3, Windows WinRT Toast only) controls Action Center retention; omitted/`0` leaves the system default. Replies `ack`. |
 | `update` | `{"type":"update","id":"status","text":"Running on :8080","disabled":false}` | Updates an existing item's `text`, `checked`, and/or `disabled`. Replies `ack` or a non-fatal error. |
 | `setLocale` | `{"type":"setLocale","id":"l1","locale":"zh-TW"}` | Protocol v2. Re-resolves menu and tooltip text without restarting. Replies `ack` or a non-fatal error. |
 | `shutdown` | `{"type":"shutdown"}` | Graceful exit. |
 
 > **Windows notification scope:** by default the host uses the classic `Shell_NotifyIconW` balloon
 > API. When launched with `--aumid <id>`, it uses the WinRT `ToastNotificationManager` with that
-> AppUserModelID and falls back to the classic path on failure. It does not implement Windows App
-> SDK `AppNotificationManager`. AUMID/shortcut registration is the integrator's responsibility;
+> AppUserModelID and falls back to the classic path on failure; `notify.expireAfter` maps to WinRT
+> `ExpirationTime` only on this WinRT path. It does not implement Windows App SDK
+> `AppNotificationManager`. AUMID/shortcut registration is the integrator's responsibility;
 > notification activation is handled by the registered application. The AUMID must already be
 > registered: an unregistered or incorrect AUMID may be accepted by WinRT without showing a
 > notification, and the host cannot reliably detect this and fall back.
@@ -175,7 +176,7 @@ maximum line length is 64 KiB. stderr is reserved for host logs.
 
 | Type | Example | Notes |
 | :--- | :--- | :--- |
-| `ready` | `{"type":"ready","pid":12345,"protocol":2}` | Always the first message. `protocol` is currently `2`. |
+| `ready` | `{"type":"ready","pid":12345,"protocol":3}` | Always the first message. `protocol` is currently `3`. |
 | `click` | `{"type":"click","id":"auto-start","checked":true}` | Emitted for action and checkbox items only. `checked` is present for checkboxes. |
 | `ack` | `{"type":"ack","ref":"notify","id":"n1"}` | `ref` is `notify`, `update`, or `setLocale`. |
 | `error` | `{"type":"error","code":"ITEM_NOT_FOUND","message":"...","fatal":false}` | `fatal: true` means the host is about to exit. |
@@ -351,8 +352,9 @@ own loop, and the two communicate through a stable, language-neutral protocol.
   submenus are declared statically and validated against a JSON Schema.
 - **Targeted runtime updates** — change an existing item's text, checked state, or enabled state in
   O(1) without rebuilding the menu tree.
-- **Native notifications** — title, body, urgency, icon path, and timeout, with an `ack` after the
-  request is dispatched. Windows optionally uses WinRT Toast when `--aumid` is provided.
+- **Native notifications** — title, body, urgency, icon path, timeout, and optional Windows Action
+  Center `expireAfter`, with an `ack` after the request is dispatched. Windows optionally uses WinRT
+  Toast when `--aumid` is provided.
 - **Runtime localization** — explicit `--locale` / `i18n.locale` at startup and `setLocale` over IPC
   at runtime, with a deterministic fallback chain.
 - **Windows polish** — PerMonitorV2 DPI awareness, active tray window reuse, dark-theme icon variant,

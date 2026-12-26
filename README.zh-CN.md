@@ -137,22 +137,22 @@ tray.notify("n1", "服务已停止", "后台服务已停止运行。")
 
 | 类型 | 示例 | 说明 |
 | :--- | :--- | :--- |
-| `notify` | `{"type":"notify","id":"n1","title":"已停止","body":"后台服务已停止。","urgency":"critical","timeout":5000}` | `id`/`title`/`body` 必填；`urgency` 为 `low`/`normal`/`critical`；`timeout` 毫秒，`0` 表示不自动消失。回 `ack`。 |
+| `notify` | `{"type":"notify","id":"n1","title":"已停止","body":"后台服务已停止。","urgency":"critical","timeout":5000}` | `id`/`title`/`body` 必填；`urgency` 为 `low`/`normal`/`critical`；`timeout` 毫秒，`0` 表示不自动消失。可选 `expireAfter`（毫秒，protocol v3，仅 Windows WinRT Toast）控制操作中心停留时长；省略/`0` 使用系统默认。回 `ack`。 |
 | `update` | `{"type":"update","id":"status","text":"运行中 :8080","disabled":false}` | 更新已有项的 `text`/`checked`/`disabled`。回 `ack` 或非致命错误。 |
 | `setLocale` | `{"type":"setLocale","id":"l1","locale":"zh-TW"}` | protocol v2。不重启进程切换菜单与 tooltip 文案。回 `ack` 或非致命错误。 |
 | `shutdown` | `{"type":"shutdown"}` | 优雅退出。 |
 
 > **Windows 通知范围**：宿主默认使用经典 `Shell_NotifyIconW` 气泡通知 API；传入
-> `--aumid <id>` 时改用 WinRT `ToastNotificationManager`，失败回退经典路径。宿主不实现
-> Windows App SDK `AppNotificationManager`。AUMID/快捷方式注册由集成方负责，通知点击激活由
-> 已注册的应用处理。AUMID 必须已注册：未注册或错误的 AUMID 可能被 WinRT 接受但不显示通知，
-> 宿主无法可靠识别该情况并回退。
+> `--aumid <id>` 时改用 WinRT `ToastNotificationManager`，失败回退经典路径；`notify.expireAfter`
+> 仅在该 WinRT 路径映射为 `ExpirationTime`。宿主不实现 Windows App SDK `AppNotificationManager`。
+> AUMID/快捷方式注册由集成方负责，通知点击激活由已注册的应用处理。AUMID 必须已注册：未注册或
+> 错误的 AUMID 可能被 WinRT 接受但不显示通知，宿主无法可靠识别该情况并回退。
 
 ### 宿主 → 父进程（stdout）
 
 | 类型 | 示例 | 说明 |
 | :--- | :--- | :--- |
-| `ready` | `{"type":"ready","pid":12345,"protocol":2}` | 始终是首条消息；当前协议版本为 `2`。 |
+| `ready` | `{"type":"ready","pid":12345,"protocol":3}` | 始终是首条消息；当前协议版本为 `3`。 |
 | `click` | `{"type":"click","id":"auto-start","checked":true}` | 仅动作项与复选框项触发；复选框附带最新 `checked`。 |
 | `ack` | `{"type":"ack","ref":"notify","id":"n1"}` | `ref` 为 `notify`/`update`/`setLocale`。 |
 | `error` | `{"type":"error","code":"ITEM_NOT_FOUND","message":"...","fatal":false}` | `fatal: true` 表示宿主即将退出。 |
@@ -307,7 +307,7 @@ SimpleTrayHost 把托盘移入一个只负责原生事件循环的小进程，�
 - **生命周期同生共死**：stdin EOF 或管道断开立即退出；Linux 额外绑定 `PR_SET_PDEATHSIG`，父进程被杀也不留孤儿托盘。
 - **配置完全驱动**：动作项、URL 项、复选框、分割线、多层子菜单静态声明，JSON Schema 可校验。
 - **定向属性更新**：运行期 O(1) 修改已有项的文本、勾选、禁用状态，不重建菜单树。
-- **原生通知**：标题、正文、紧急级别、图标路径、超时，派发后回执 `ack`；Windows 传入 `--aumid` 时可选用 WinRT Toast。
+- **原生通知**：标题、正文、紧急级别、图标路径、超时与可选的 Windows 操作中心 `expireAfter`，派发后回执 `ack`；Windows 传入 `--aumid` 时可选用 WinRT Toast。
 - **运行期多语言**：启动期 `--locale` / `i18n.locale`，运行期 `setLocale` 热切换，回退链确定。
 - **Windows 原生体验**：PerMonitorV2 DPI、活跃托盘窗口复用、暗色主题图标、`critical` 通知 `NIIF_ERROR` 样式。
 - **macOS 模板图标**：单色素材由系统按菜单栏明暗自动渲染。

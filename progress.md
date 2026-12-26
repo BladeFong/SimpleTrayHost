@@ -1,5 +1,11 @@
 # 项目总体进度日志 (Progress Log)
 
+### 2026-12-26 — notify.expireAfter 与 Windows Toast ExpirationTime（协议 v3）
+
+- IPC 协议升至 v3：`notify` 新增可选 `expireAfter`（毫秒，非负且不超过 `MaxInt32`），与展示时长 `timeout` 分离；省略或 `0` 不设置 WinRT `ExpirationTime`，大于 `0` 时按宿主派发时间计算绝对过期时间，并通过 `IToastNotification.put_ExpirationTime` 设置（`Windows.Foundation.PropertyValue.CreateDateTime` 创建后 QueryInterface 取得 `IReference<DateTime>`）。
+- 仅 `--aumid` 启用的 WinRT Toast 路径映射该字段；设置失败沿用现有策略回退经典通知，经典路径与其他平台忽略该字段。同步 Kotlin 绑定 `expireAfterMillis`、协议/README/生成提示词与测试。
+- 验证：Linux `go test ./...` 与 `go test -race ./ipc ./notify`、Windows notify 测试（含真实 WinRT `ExpirationTime` 往返）、Kotlin `./gradlew --no-daemon test` 全部通过。
+
 ### 2026-12-26 — Windows 可选 WinRT Toast 通知路径（--aumid）
 
 - 新增 `--aumid <AppUserModelID>` 启动参数：Windows 下传入非空 AUMID 时使用 WinRT `ToastNotificationManager.CreateToastNotifier(aumid)`；未传 AUMID 或 WinRT 调用失败时回退经典 `Shell_NotifyIconW` 路径。

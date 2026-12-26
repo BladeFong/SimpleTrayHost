@@ -7,10 +7,11 @@ type MessageType = string
 type OutgoingMessage = any
 
 const (
-	// ProtocolVersion is the fixed protocol version (2) supported by this host.
-	// v2 新增父进程 → 宿主的 setLocale 运行期语言切换消息（详见 docs/ipc-protocol.md）；
-	// v1 父进程与 v2 宿主完全兼容（宿主仅新增消息，既有消息语义不变）。
-	ProtocolVersion = 2
+	// ProtocolVersion is the fixed protocol version (3) supported by this host.
+	// v2 新增父进程 → 宿主的 setLocale 运行期语言切换消息；
+	// v3 为 notify 新增可选 expireAfter 字段（Windows WinRT Toast 的 Action Center 过期时间）；
+	// 旧版父进程省略新字段仍完全兼容（详见 docs/ipc-protocol.md）。
+	ProtocolVersion = 3
 
 	// MaxLineLength is the maximum allowed byte length for a single IPC line frame (64KB).
 	MaxLineLength = 64 * 1024
@@ -76,13 +77,14 @@ type SetLocaleMsg struct {
 
 // NotifyMsg is sent by the parent process to request a native system notification.
 type NotifyMsg struct {
-	Type    string `json:"type"`
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	Body    string `json:"body"`
-	Icon    string `json:"icon,omitempty"`
-	Urgency string `json:"urgency,omitempty"`
-	Timeout *int   `json:"timeout,omitempty"`
+	Type        string `json:"type"`
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Body        string `json:"body"`
+	Icon        string `json:"icon,omitempty"`
+	Urgency     string `json:"urgency,omitempty"`
+	Timeout     *int   `json:"timeout,omitempty"`
+	ExpireAfter *int   `json:"expireAfter,omitempty"`
 }
 
 // AckMsg is sent by the host to confirm receipt and dispatch of a request (e.g. notify).
@@ -110,7 +112,7 @@ type rawEnvelope struct {
 	Type string `json:"type"`
 }
 
-// NewReadyMsg creates a new ReadyMsg with the current protocol version (2).
+// NewReadyMsg creates a new ReadyMsg with the current protocol version (3).
 func NewReadyMsg(pid int) ReadyMsg {
 	return ReadyMsg{
 		Type:     TypeReady,

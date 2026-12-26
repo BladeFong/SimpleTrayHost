@@ -428,13 +428,14 @@ func TestSerialization_ErrorMsg(t *testing.T) {
 func TestSerialization_NotifyMsg_TimeoutAndOptionalFields(t *testing.T) {
 	t.Run("all fields populated", func(t *testing.T) {
 		msg := ipc.NewNotifyMsg("n1", "Hello", "World", "/tmp/icon.png", "critical", ipc.IntPtr(5000))
+		msg.ExpireAfter = ipc.IntPtr(60000)
 		data, err := json.Marshal(msg)
 		if err != nil {
 			t.Fatalf("Marshal NotifyMsg failed: %v", err)
 		}
 
 		jsonStr := string(data)
-		for _, substr := range []string{`"icon":"/tmp/icon.png"`, `"urgency":"critical"`, `"timeout":5000`} {
+		for _, substr := range []string{`"icon":"/tmp/icon.png"`, `"urgency":"critical"`, `"timeout":5000`, `"expireAfter":60000`} {
 			if !strings.Contains(jsonStr, substr) {
 				t.Errorf("expected %s in JSON, got %s", substr, jsonStr)
 			}
@@ -446,6 +447,9 @@ func TestSerialization_NotifyMsg_TimeoutAndOptionalFields(t *testing.T) {
 		}
 		if parsed.Timeout == nil || *parsed.Timeout != 5000 {
 			t.Errorf("expected parsed Timeout 5000, got %v", parsed.Timeout)
+		}
+		if parsed.ExpireAfter == nil || *parsed.ExpireAfter != 60000 {
+			t.Errorf("expected parsed ExpireAfter 60000, got %v", parsed.ExpireAfter)
 		}
 		if parsed.Icon != "/tmp/icon.png" || parsed.Urgency != "critical" {
 			t.Errorf("unexpected parsed fields: %+v", parsed)
@@ -460,7 +464,7 @@ func TestSerialization_NotifyMsg_TimeoutAndOptionalFields(t *testing.T) {
 		}
 
 		jsonStr := string(data)
-		for _, substr := range []string{`"icon"`, `"urgency"`, `"timeout"`} {
+		for _, substr := range []string{`"icon"`, `"urgency"`, `"timeout"`, `"expireAfter"`} {
 			if strings.Contains(jsonStr, substr) {
 				t.Errorf("did not expect %s in JSON, got %s", substr, jsonStr)
 			}
@@ -470,11 +474,30 @@ func TestSerialization_NotifyMsg_TimeoutAndOptionalFields(t *testing.T) {
 		if err := json.Unmarshal(data, &parsed); err != nil {
 			t.Fatalf("Unmarshal NotifyMsg failed: %v", err)
 		}
-		if parsed.Timeout != nil {
-			t.Errorf("expected nil Timeout, got %v", *parsed.Timeout)
+		if parsed.Timeout != nil || parsed.ExpireAfter != nil {
+			t.Errorf("expected nil Timeout and ExpireAfter, got timeout=%v expireAfter=%v", parsed.Timeout, parsed.ExpireAfter)
 		}
 		if parsed.Icon != "" || parsed.Urgency != "" {
 			t.Errorf("expected empty Icon and Urgency, got %+v", parsed)
+		}
+	})
+
+	t.Run("expireAfter explicitly zero", func(t *testing.T) {
+		msg := ipc.NewNotifyMsg("n-exp0", "Title", "Body", "", "", nil)
+		msg.ExpireAfter = ipc.IntPtr(0)
+		data, err := json.Marshal(msg)
+		if err != nil {
+			t.Fatalf("Marshal NotifyMsg failed: %v", err)
+		}
+		if !strings.Contains(string(data), `"expireAfter":0`) {
+			t.Errorf("expected '\"expireAfter\":0' in JSON, got %s", string(data))
+		}
+		var parsed ipc.NotifyMsg
+		if err := json.Unmarshal(data, &parsed); err != nil {
+			t.Fatalf("Unmarshal NotifyMsg failed: %v", err)
+		}
+		if parsed.ExpireAfter == nil || *parsed.ExpireAfter != 0 {
+			t.Errorf("expected parsed ExpireAfter 0, got %v", parsed.ExpireAfter)
 		}
 	})
 

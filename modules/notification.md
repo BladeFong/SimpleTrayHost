@@ -59,6 +59,10 @@
    - 复用公共 `Dispatcher` 的异步队列、图标校验、`ack` 与错误上报；`msg.ID` 映射为 Toast Tag、固定 Group；Tag 限制在安全的 63 个 UTF-16 码元内，超长时截断并追加稳定哈希；`title/body/icon/urgency/timeout` 做基础映射，本地图标路径转 `file:///` URI。
    - 通过 `github.com/go-ole/go-ole` 调用 WinRT/COM（纯 Go 零 CGO）；AUMID/快捷方式注册、点击激活由集成方负责；不实现 Windows App SDK `AppNotificationManager`。AUMID 必须已注册：未注册/错误 AUMID 可能被 WinRT 接受但不显示通知，宿主无法可靠识别并回退。
 
+12. **Windows Toast 操作中心停留时长（`notify.expireAfter`，protocol v3）**：
+   - IPC 协议升级到 v3，`notify` 新增可选 `expireAfter`（毫秒），与展示时长 `timeout` 独立；省略或 `0` 不设置 `ExpirationTime`，大于 `0` 时在宿主派发时计算 `now + expireAfter` 并通过 `IToastNotification.put_ExpirationTime` 设置；属性为 nullable `IReference<DateTime>`，由 `Windows.Foundation.PropertyValue.CreateDateTime` 创建并 QueryInterface 取得 `IReference<DateTime>` 接口指针。
+   - 仅 `--aumid` 启用的 WinRT Toast 路径生效；设置失败沿用现有策略回退经典通知，经典路径与其他平台忽略该字段。负数或超过 `MaxInt32` 在协议边界以非致命 `INVALID_JSON` 拦截。
+
 ---
 
 # 现状
@@ -70,7 +74,7 @@
 
 - **公共派发层（已落地）**：`Dispatcher`、`BoundedIDMap`、`DefaultNotifier(aumid ...string)`；入口为 `host/main.go` 的 `--aumid` 参数。权威实现：`host/notify/notify.go`。
 - **Windows 经典气泡通知（已落地，默认路径）**：`Shell_NotifyIconW(NIF_INFO)`；动态探测托盘 uID；GDI+ 文件加载 HICON 并按路径缓存，`Close()` 统一释放；`critical` 使用 `NIIF_ERROR`，图标可用时使用 `NIIF_USER | NIIF_LARGE_ICON`。权威实现：`host/notify/notify_windows.go`。
-- **Windows 可选 WinRT Toast（已落地）**：传入非空 `--aumid` 时使用 `ToastNotificationManager.CreateToastNotifier(aumid)`；复用公共层；`msg.ID` 映射 Tag（上限 63 个 UTF-16 码元，超长截断并追加稳定哈希）、固定 Group；WinRT 调用失败回退经典路径；AUMID/快捷方式注册与点击激活由集成方负责。权威实现：`host/notify/toast_windows.go`。
+- **Windows 可选 WinRT Toast（已落地）**：传入非空 `--aumid` 时使用 `ToastNotificationManager.CreateToastNotifier(aumid)`；复用公共层；`msg.ID` 映射 Tag（上限 63 个 UTF-16 码元，超长截断并追加稳定哈希）、固定 Group；可选 `notify.expireAfter` 映射为 `ExpirationTime`（省略/0 使用系统默认）；WinRT 调用失败回退经典路径；AUMID/快捷方式注册与点击激活由集成方负责。权威实现：`host/notify/toast_windows.go`。
 - **macOS 通知（已落地）**：`UNUserNotificationCenter` + `UNNotificationAttachment`，纯 Go ObjC/Blocks FFI（`goffi`）；裸可执行文件（无 App Bundle）返回错误，图标附件失败降级为无图标通知。权威实现：`host/notify/notify_darwin.go`、`host/notify/notify_darwin_objc.go`。
 - **Linux 通知（已落地）**：D-Bus `org.freedesktop.Notifications.Notify`，`BoundedIDMap` 维护 `replacesId`。权威实现：`host/notify/notify_linux.go`。
 - **其他平台兜底（已落地）**：空实现 `OtherNotifier`。权威实现：`host/notify/notify_other.go`。
@@ -80,5 +84,6 @@
 
 - `--aumid` 为空：Windows 走经典 `Shell_NotifyIconW`。
 - `--aumid` 非空：优先 WinRT Toast；WinRT 调用失败回退经典路径；AUMID 未注册或错误时 WinRT 可能接受但不展示，宿主无法可靠回退，集成方须保证 AUMID 已注册（含快捷方式/注册表登记）。
-- 宿主不实现 Windows App SDK `AppNotificationManager`，不修改 IPC 协议（`ready.protocol=2`）。
+- `notify.expireAfter` 仅在 Windows WinRT Toast 路径生效：省略或 `0` 不设置 `ExpirationTime`，大于 `0` 按宿主派发时间设置操作中心过期时间；经典回退及其他平台忽略。
+- 宿主不实现 Windows App SDK `AppNotificationManager`；当前 IPC 协议版本为 `3`（`ready.protocol=3`）。
 - 通知点击激活不由宿主处理；Windows Toast 的点击激活由已注册应用负责。

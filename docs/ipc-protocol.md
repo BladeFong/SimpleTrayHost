@@ -18,7 +18,7 @@
 | `--locale <tag>` | 否 | 启动期 UI 语言标签（BCP47），优先于 `config.i18n.locale`，仅在启用 i18n 时生效。 |
 | `--aumid <AppUserModelID>` | 否 | 仅 Windows 生效：传入非空值时 `notify` 使用 WinRT `ToastNotificationManager`；未传或 WinRT 调用失败时回退经典 `Shell_NotifyIconW`。其他平台忽略该参数。 |
 
-`--aumid` 只改变 Windows 的通知后端，不改变任何 IPC 消息格式、`ack` 语义或协议版本（`ready.protocol` 仍为 2）。AUMID/快捷方式注册与通知点击激活由集成方负责；AUMID 必须已注册，未注册或错误的 AUMID 可能被 WinRT 接受但不显示通知，宿主无法可靠识别并回退。宿主不实现 Windows App SDK `AppNotificationManager`。
+`--aumid` 只改变 Windows 的通知后端，不改变任何 IPC 消息格式、`ack` 语义或协议版本；当前协议版本以 `ready.protocol` 为准。AUMID/快捷方式注册与通知点击激活由集成方负责；AUMID 必须已注册，未注册或错误的 AUMID 可能被 WinRT 接受但不显示通知，宿主无法可靠识别并回退。宿主不实现 Windows App SDK `AppNotificationManager`。
 
 双方通过 **stdin（父 → 宿主）** 和 **stdout（宿主 → 父）** 交换单行 JSON 消息（以 `\n` 分隔，统一 UTF-8 编码）。stderr 保留给宿主自身日志。
 
@@ -41,7 +41,8 @@
   "body": "后台服务已成功停止运行。",
   "icon": "/home/user/.cache/myapp/notify-icons/notif-001.png",
   "urgency": "normal",
-  "timeout": 5000
+  "timeout": 5000,
+  "expireAfter": 60000
 }
 ```
 
@@ -52,11 +53,12 @@
 | `body` | 是 | 通知正文 |
 | `icon` | 否 | 通知大图标的**文件系统绝对路径**（尽力而为渲染，不支持或不存在时自动降级） |
 | `urgency` | 否 | `low` / `normal` / `critical` |
-| `timeout` | 否 | 毫秒，0 表示不自动消失，默认 5000 |
+| `timeout` | 否 | 展示时长（毫秒），0 表示不自动消失，默认 5000 |
+| `expireAfter` | 否 | 操作中心停留时长（毫秒），与 `timeout` 独立；仅 Windows WinRT Toast 路径生效，省略或 0 不设置 `ExpirationTime`（沿用系统默认），>0 在宿主派发时计算 `now + expireAfter` 并设置 WinRT `ExpirationTime` |
 
 *注：通知大图标的生成与缓存生命周期由业务端全权负责，宿主仅以只读方式加载。*
 
-*Windows 通知后端*：默认使用经典 `Shell_NotifyIconW` 气泡通知；启动时传入非空 `--aumid` 时改用 WinRT `ToastNotificationManager`，调用失败回退经典路径。该选择仅影响 Windows 平台，`notify` 消息字段与 `ack` 语义不变。
+*Windows 通知后端*：默认使用经典 `Shell_NotifyIconW` 气泡通知；启动时传入非空 `--aumid` 时改用 WinRT `ToastNotificationManager`，调用失败回退经典路径。`expireAfter` 仅在 WinRT Toast 路径映射到 `ExpirationTime`，经典路径、回退后的经典通知及其他平台忽略该字段；`timeout` 仍只控制展示时长。该选择仅影响 Windows 平台，`notify` 消息字段与 `ack` 语义不变。
 
 #### `update` — 定向更新菜单项属性
 父进程更新已存在的菜单项的展示文本/Summary、勾选状态（Checked）或置灰禁用状态（Disabled）。仅做原地属性微调，不改变菜单树结构。
@@ -123,10 +125,10 @@
 宿主成功解析配置文件并完成操作系统原生托盘注册后发送。
 
 ```json
-{"type": "ready", "pid": 12345, "protocol": 2}
+{"type": "ready", "pid": 12345, "protocol": 3}
 ```
 
-`protocol` 为宿主实现的协议版本（当前为 **2**，v2 新增 `setLocale`；v1 父进程与 v2 宿主完全兼容——宿主仅新增消息，既有消息语义不变）。
+`protocol` 为宿主实现的协议版本（当前为 **3**，v3 为 `notify` 新增可选 `expireAfter` 字段；v2 新增 `setLocale`。v1/v2 父进程与 v3 宿主完全兼容——省略新字段即保持原有行为）。
 
 #### `click` — 叶子业务动作点击事件
 **在用户点击了配置中声明了 `id` 且未声明内置 `url` 的叶子业务动作项时触发**。
@@ -163,7 +165,7 @@
 | 错误码 (`code`) | 致命性 (`fatal`) | 说明与处置 |
 | :--- | :--- | :--- |
 | `CONFIG_ERROR` | `true` | 配置文件不存在、语法损坏或菜单 ID 冲突。宿主即将退出。 |
-| `INVALID_JSON` | `false` | stdin 收到非法 JSON 语法，或消息必填字段缺失/非法（`update`/`notify` 缺 `id`，`notify` 缺 `title`/`body`，`setLocale` 缺 `id`/`locale`，或 `locale` 归一化后为空——如 `"C"`、`"POSIX"`，不是合法 BCP47 语言标签）。跳过该消息，继续运行；`setLocale` 的此失败保持菜单原样。 |
+| `INVALID_JSON` | `false` | stdin 收到非法 JSON 语法，或消息必填字段缺失/非法（`update`/`notify` 缺 `id`，`notify` 缺 `title`/`body`，`notify` 的 `timeout`/`expireAfter` 为负数或超过 `2147483647`，`setLocale` 缺 `id`/`locale`，或 `locale` 归一化后为空——如 `"C"`、`"POSIX"`，不是合法 BCP47 语言标签）。跳过该消息，继续运行；`setLocale` 的此失败保持菜单原样。 |
 | `MESSAGE_TOO_LARGE` | `false` | 单行超过 64KB。丢弃该行，恢复读取。 |
 | `UNKNOWN_TYPE` | `false` | 未知的消息 `type`。忽略该消息。v1 父进程可安全忽略 v2 宿主的 `setLocale` ack。 |
 | `ITEM_NOT_FOUND` | `false` | `update` 指定的目标菜单项 ID 不存在。忽略该更新。 |
@@ -181,7 +183,7 @@
   │──────────────────────────────────▶│ 读取 config.json 构建原生托盘与项索引
   │                                   │
   │◀──────────────────────────────────│
-  │        {"type":"ready"}           │ 声明就绪（protocol: 2）
+  │        {"type":"ready"}           │ 声明就绪（protocol: 3）
   │                                   │
   │                                   │ 用户在托盘展开子菜单 (本地处理，不上报)
   │                                   │

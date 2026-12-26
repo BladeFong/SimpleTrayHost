@@ -17,7 +17,7 @@
 3. 通过 **stdio + JSON Lines** 与父进程通信：
    - 接收配置更新（`init` / `update` / `patch`）。
    - 发送菜单点击事件（`click`）。
-   - 接收父进程主动发起的通知请求（`notify`）。
+   - 接收父进程主动发起的通知请求（`notify`，protocol v3 支持可选 `expireAfter`）。
    - 接收运行期语言切换请求（`setLocale`，protocol v2 新增）。
 4. 不依赖 JVM、Node.js、Python 或任何语言运行时。
 
@@ -152,7 +152,7 @@ func main() {
     sendToParent(map[string]interface{}{
         "type":     "ready",
         "pid":      os.Getpid(),
-        "protocol": 2,
+        "protocol": 3,
     })
 
     // 运行托盘事件循环（阻塞）

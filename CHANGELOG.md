@@ -2,6 +2,14 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式（条目标题采用 Conventional Commits 风格变体），版本号遵循语义化版本。
 
+## [Unreleased]
+
+### feat(host): notify 新增 expireAfter 控制 Windows Toast 操作中心停留时长
+
+- IPC 协议升级到 v3：`notify` 新增可选字段 `expireAfter`（毫秒），与展示时长 `timeout` 独立；省略或 `0` 不设置 `ExpirationTime`，大于 `0` 时在 WinRT Toast 派发时计算 `now + expireAfter` 并设置 `ToastNotification.ExpirationTime`；负数或超过 `MaxInt32` 返回非致命 `INVALID_JSON`。
+- 仅 `--aumid` 启用的 Windows WinRT Toast 路径生效；设置失败沿用现有策略回退经典通知，经典路径与其他平台忽略该字段。
+- 同步 Kotlin 绑定 `expireAfterMillis`、协议/README/生成提示词、模块文档与测试。
+
 ## [0.1.4] - 2026-12-26
 
 ### chore(release): Windows 产物改用 .bin 后缀

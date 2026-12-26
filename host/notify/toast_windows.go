@@ -45,7 +45,7 @@ var (
 type WindowsToastNotifier struct {
 	aumid    string
 	fallback Notifier
-	show     func(aumid, xml, tag, group string) error
+	show     func(aumid, xml, tag, group string, expireAt *time.Time) error
 }
 
 // NewWindowsToastNotifier 创建 Toast 通知器；fallback 为空时使用经典 Windows 通知器。
@@ -83,14 +83,25 @@ func (n *WindowsToastNotifier) Show(msg ipc.NotifyMsg) error {
 		iconSrc = toastImageSource(msg.Icon)
 	}
 	toastXML := buildToastXML(msg, iconSrc)
+	expireAt := toastExpirationDeadline(msg.ExpireAfter, time.Now())
 	showFn := n.show
 	if showFn == nil {
 		showFn = showWinRTToast
 	}
-	if err := showFn(n.aumid, toastXML, tag, group); err != nil {
+	if err := showFn(n.aumid, toastXML, tag, group, expireAt); err != nil {
 		return fallback.Show(msg)
 	}
 	return nil
+}
+
+// toastExpirationDeadline 将相对毫秒的 expireAfter 转换为操作中心绝对过期时间。
+// nil 或 <= 0 表示不设置 WinRT ExpirationTime，沿用系统默认保留策略。
+func toastExpirationDeadline(expireAfter *int, now time.Time) *time.Time {
+	if expireAfter == nil || *expireAfter <= 0 {
+		return nil
+	}
+	deadline := now.Add(time.Duration(*expireAfter) * time.Millisecond)
+	return &deadline
 }
 
 // Close 释放底层经典通知器持有的 Win32 资源。
@@ -231,7 +242,7 @@ func initWinRTOnThread() (uninit bool, err error) {
 	return false, err
 }
 
-func showWinRTToast(aumid, toastXML, tag, group string) error {
+func showWinRTToast(aumid, toastXML, tag, group string, expireAt *time.Time) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
@@ -316,6 +327,11 @@ func showWinRTToast(aumid, toastXML, tag, group string) error {
 	if err := toast.setTagAndGroup(tag, group); err != nil {
 		return fmt.Errorf("set toast tag/group: %w", err)
 	}
+	if expireAt != nil {
+		if err := toast.setExpirationTime(*expireAt); err != nil {
+			return fmt.Errorf("set toast expiration time: %w", err)
+		}
+	}
 	if err := notifier.show(toast); err != nil {
 		return fmt.Errorf("show toast: %w", err)
 	}
@@ -325,9 +341,13 @@ func showWinRTToast(aumid, toastXML, tag, group string) error {
 const (
 	iidToastNotificationManagerStatics = "{50ac103f-d235-4598-bbef-98fe4d1a3ad4}"
 	iidToastNotificationFactory        = "{04124b20-82c6-4229-b109-fd9ed4662b53}"
+	iidToastNotification               = "{997e2675-059e-4e60-8b06-1760917c8b80}"
 	iidToastNotification2              = "{9dfb9fd1-143a-490e-90bf-b9fba7132de7}"
 	iidToastNotifier                   = "{75927b93-03f3-41ec-91d3-6e5bac1b38e7}"
 	iidXmlDocumentIO                   = "{6cd0e74e-ee65-4489-9ebf-ca43e87ba637}"
+	iidPropertyValueStatics            = "{629bdbc8-d932-4ff4-96b9-8d96c5c1e858}"
+	iidReferenceDateTime               = "{5541d8a7-497c-5aa4-86fc-7713adbf2a2c}"
+	winRTDateTimeUnixEpochOffset       = int64(116444736000000000)
 )
 
 type iToastNotificationManagerStatics struct {
@@ -360,6 +380,140 @@ func (v *iToastNotificationFactory) VTable() *iToastNotificationFactoryVtbl {
 
 type toastNotification struct {
 	ole.IUnknown
+}
+
+type iToastNotification struct {
+	ole.IInspectable
+}
+
+type iToastNotificationVtbl struct {
+	ole.IInspectableVtbl
+	GetContent        uintptr
+	SetExpirationTime uintptr
+	GetExpirationTime uintptr
+	AddDismissed      uintptr
+	RemoveDismissed   uintptr
+	AddActivated      uintptr
+	RemoveActivated   uintptr
+	AddFailed         uintptr
+	RemoveFailed      uintptr
+}
+
+func (v *iToastNotification) VTable() *iToastNotificationVtbl {
+	return (*iToastNotificationVtbl)(unsafe.Pointer(v.RawVTable))
+}
+
+func (t *toastNotification) setExpirationTime(when time.Time) error {
+	itf, err := t.QueryInterface(ole.NewGUID(iidToastNotification))
+	if err != nil {
+		return err
+	}
+	if itf != nil {
+		defer itf.Release()
+	}
+	boxed, err := newDateTimeReference(when)
+	if err != nil {
+		return err
+	}
+	defer boxed.Release()
+	v := (*iToastNotification)(unsafe.Pointer(itf))
+	hr, _, _ := syscall.SyscallN(
+		v.VTable().SetExpirationTime,
+		uintptr(unsafe.Pointer(v)),
+		uintptr(unsafe.Pointer(boxed)),
+	)
+	if hr != 0 {
+		return ole.NewError(hr)
+	}
+	return nil
+}
+
+// toWinRTDateTime 将时间转换为 Windows.Foundation.DateTime（自 1601-01-01 UTC 起的
+// 100 纳秒刻度数）。
+func toWinRTDateTime(t time.Time) int64 {
+	t = t.UTC()
+	return t.Unix()*10_000_000 + int64(t.Nanosecond())/100 + winRTDateTimeUnixEpochOffset
+}
+
+// newDateTimeReference 通过 Windows.Foundation.PropertyValue.CreateDateTime 注册 boxed
+// 日期时间值，再 QueryInterface 取得 ToastNotification.ExpirationTime 所需的
+// IReference<DateTime> 接口指针；PropertyValue.CreateDateTime 直接返回的默认接口是
+// IPropertyValue，不能直接当作 IReference<DateTime> 传入 WinRT。
+func newDateTimeReference(when time.Time) (*iReferenceDateTime, error) {
+	factory, err := ole.RoGetActivationFactory(
+		"Windows.Foundation.PropertyValue",
+		ole.NewGUID(iidPropertyValueStatics),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("activate PropertyValue: %w", err)
+	}
+	if factory != nil {
+		defer factory.Release()
+	}
+	statics := (*iPropertyValueStatics)(unsafe.Pointer(factory))
+	var boxed *ole.IInspectable
+	hr, _, _ := syscall.SyscallN(
+		statics.VTable().CreateDateTime,
+		uintptr(unsafe.Pointer(statics)),
+		uintptr(toWinRTDateTime(when)),
+		uintptr(unsafe.Pointer(&boxed)),
+	)
+	if hr != 0 {
+		return nil, ole.NewError(hr)
+	}
+	if boxed == nil {
+		return nil, errors.New("PropertyValue.CreateDateTime returned nil")
+	}
+	itf, err := boxed.QueryInterface(ole.NewGUID(iidReferenceDateTime))
+	boxed.Release()
+	if err != nil {
+		return nil, fmt.Errorf("query IReference<DateTime>: %w", err)
+	}
+	if itf == nil {
+		return nil, errors.New("IReference<DateTime> query returned nil")
+	}
+	return (*iReferenceDateTime)(unsafe.Pointer(itf)), nil
+}
+
+type iReferenceDateTime struct {
+	ole.IInspectable
+}
+
+type iReferenceDateTimeVtbl struct {
+	ole.IInspectableVtbl
+	GetValue uintptr
+}
+
+func (v *iReferenceDateTime) VTable() *iReferenceDateTimeVtbl {
+	return (*iReferenceDateTimeVtbl)(unsafe.Pointer(v.RawVTable))
+}
+
+type iPropertyValueStatics struct {
+	ole.IInspectable
+}
+
+type iPropertyValueStaticsVtbl struct {
+	ole.IInspectableVtbl
+	CreateEmpty       uintptr
+	CreateUInt8       uintptr
+	CreateInt16       uintptr
+	CreateUInt16      uintptr
+	CreateInt32       uintptr
+	CreateUInt32      uintptr
+	CreateInt64       uintptr
+	CreateUInt64      uintptr
+	CreateSingle      uintptr
+	CreateDouble      uintptr
+	CreateChar16      uintptr
+	CreateBoolean     uintptr
+	CreateString      uintptr
+	CreateInspectable uintptr
+	CreateGuid        uintptr
+	CreateDateTime    uintptr
+}
+
+func (v *iPropertyValueStatics) VTable() *iPropertyValueStaticsVtbl {
+	return (*iPropertyValueStaticsVtbl)(unsafe.Pointer(v.RawVTable))
 }
 
 type iToastNotification2 struct {

@@ -499,6 +499,158 @@ func TestReader_Notify_TimeoutValidation(t *testing.T) {
 	})
 }
 
+func TestReader_Notify_ExpireAfterValidation(t *testing.T) {
+	tests := []struct {
+		name        string
+		line        string
+		expectError bool
+		errSnippet  string
+		expectMsg   bool
+		expectedEA  *int
+	}{
+		{
+			name:        "negative expireAfter -1",
+			line:        `{"type":"notify","id":"ea-neg1","title":"Title","body":"Body","expireAfter":-1}` + "\n",
+			expectError: true,
+			errSnippet:  "notify expireAfter cannot be negative",
+			expectMsg:   false,
+		},
+		{
+			name:        "negative expireAfter -5000",
+			line:        `{"type":"notify","id":"ea-neg5000","title":"Title","body":"Body","expireAfter":-5000}` + "\n",
+			expectError: true,
+			errSnippet:  "notify expireAfter cannot be negative",
+			expectMsg:   false,
+		},
+		{
+			name:        "zero expireAfter allowed",
+			line:        `{"type":"notify","id":"ea-zero","title":"Title","body":"Body","expireAfter":0}` + "\n",
+			expectError: false,
+			expectMsg:   true,
+			expectedEA:  ipc.IntPtr(0),
+		},
+		{
+			name:        "positive expireAfter allowed",
+			line:        `{"type":"notify","id":"ea-pos","title":"Title","body":"Body","expireAfter":60000}` + "\n",
+			expectError: false,
+			expectMsg:   true,
+			expectedEA:  ipc.IntPtr(60000),
+		},
+		{
+			name:        "expireAfter above int32 max rejected",
+			line:        `{"type":"notify","id":"ea-over","title":"Title","body":"Body","expireAfter":2147483648}` + "\n",
+			expectError: true,
+			errSnippet:  "notify expireAfter exceeds maximum",
+			expectMsg:   false,
+		},
+		{
+			name:        "expireAfter exactly int32 max allowed",
+			line:        `{"type":"notify","id":"ea-maxok","title":"Title","body":"Body","expireAfter":2147483647}` + "\n",
+			expectError: false,
+			expectMsg:   true,
+			expectedEA:  ipc.IntPtr(2147483647),
+		},
+		{
+			name:        "omitted expireAfter allowed",
+			line:        `{"type":"notify","id":"ea-omit","title":"Title","body":"Body"}` + "\n",
+			expectError: false,
+			expectMsg:   true,
+			expectedEA:  nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var receivedMsg *ipc.NotifyMsg
+			var errorsReceived []ipc.ErrorMsg
+
+			r := ipc.NewReader(
+				strings.NewReader(tc.line),
+				nil,
+				func(msg ipc.NotifyMsg) { receivedMsg = &msg },
+				nil,
+				func(err ipc.ErrorMsg) { errorsReceived = append(errorsReceived, err) },
+			)
+
+			if err := r.Listen(); err != nil {
+				t.Fatalf("Listen returned error: %v", err)
+			}
+
+			if tc.expectError {
+				if receivedMsg != nil {
+					t.Errorf("onNotify should not be called for invalid expireAfter")
+				}
+				if len(errorsReceived) != 1 {
+					t.Fatalf("expected 1 error, got %d: %+v", len(errorsReceived), errorsReceived)
+				}
+				if errorsReceived[0].Code != ipc.ErrCodeInvalidJSON {
+					t.Errorf("expected ErrCodeInvalidJSON, got %s", errorsReceived[0].Code)
+				}
+				if !strings.Contains(errorsReceived[0].Message, tc.errSnippet) {
+					t.Errorf("expected error containing %q, got %q", tc.errSnippet, errorsReceived[0].Message)
+				}
+				if errorsReceived[0].Fatal {
+					t.Errorf("expected non-fatal error")
+				}
+			} else {
+				if len(errorsReceived) != 0 {
+					t.Errorf("expected 0 errors, got %+v", errorsReceived)
+				}
+				if receivedMsg == nil {
+					t.Fatalf("expected onNotify to be called, got nil")
+				}
+				if tc.expectedEA == nil {
+					if receivedMsg.ExpireAfter != nil {
+						t.Errorf("expected nil ExpireAfter, got %v", *receivedMsg.ExpireAfter)
+					}
+				} else {
+					if receivedMsg.ExpireAfter == nil || *receivedMsg.ExpireAfter != *tc.expectedEA {
+						t.Errorf("expected ExpireAfter %v, got %v", *tc.expectedEA, receivedMsg.ExpireAfter)
+					}
+				}
+			}
+		})
+	}
+
+	t.Run("recovery and self-healing after invalid expireAfter", func(t *testing.T) {
+		input := `{"type":"notify","id":"bad-ea","title":"Title","body":"Body","expireAfter":-10}` + "\n" +
+			`{"type":"notify","id":"good-ea","title":"Title","body":"Body","expireAfter":5000}` + "\n" +
+			`{"type":"shutdown"}` + "\n"
+
+		var receivedNotifies []ipc.NotifyMsg
+		var shutdownCalled bool
+		var errorsReceived []ipc.ErrorMsg
+
+		r := ipc.NewReader(
+			strings.NewReader(input),
+			nil,
+			func(msg ipc.NotifyMsg) { receivedNotifies = append(receivedNotifies, msg) },
+			func() { shutdownCalled = true },
+			func(err ipc.ErrorMsg) { errorsReceived = append(errorsReceived, err) },
+		)
+
+		if err := r.Listen(); err != nil {
+			t.Fatalf("Listen failed: %v", err)
+		}
+
+		if len(errorsReceived) != 1 {
+			t.Fatalf("expected 1 error, got %d: %+v", len(errorsReceived), errorsReceived)
+		}
+		if errorsReceived[0].Code != ipc.ErrCodeInvalidJSON {
+			t.Errorf("expected ErrCodeInvalidJSON, got %s", errorsReceived[0].Code)
+		}
+		if len(receivedNotifies) != 1 {
+			t.Fatalf("expected 1 valid notify delivered, got %d", len(receivedNotifies))
+		}
+		if receivedNotifies[0].ID != "good-ea" || receivedNotifies[0].ExpireAfter == nil || *receivedNotifies[0].ExpireAfter != 5000 {
+			t.Errorf("unexpected notify delivered: %+v", receivedNotifies[0])
+		}
+		if !shutdownCalled {
+			t.Errorf("expected shutdown to be called")
+		}
+	})
+}
+
 func TestReader_InvalidUpdatePayload(t *testing.T) {
 	tests := []struct {
 		name string

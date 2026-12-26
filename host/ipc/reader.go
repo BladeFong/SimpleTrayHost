@@ -178,6 +178,18 @@ func (r *Reader) processLine(data []byte) {
 				return
 			}
 		}
+		if msg.ExpireAfter != nil {
+			if *msg.ExpireAfter < 0 {
+				r.dispatchError(ErrCodeInvalidJSON, "notify expireAfter cannot be negative", false)
+				return
+			}
+			// 与 timeout 保持同一上限，避免平台侧转换为 32 位毫秒时截断。
+			if *msg.ExpireAfter > math.MaxInt32 {
+				r.dispatchError(ErrCodeInvalidJSON,
+					"notify expireAfter exceeds maximum (2147483647 ms)", false)
+				return
+			}
+		}
 		if r.onNotify != nil {
 			r.onNotify(msg)
 		}

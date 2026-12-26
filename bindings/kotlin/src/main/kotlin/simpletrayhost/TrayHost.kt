@@ -55,7 +55,12 @@ class TrayHost private constructor(
             ?: throw IllegalStateException("tray host exited before sending ready")
     }
 
-    /** Sends a `notify` request. The host replies with `ack` after dispatching it. */
+    /**
+     * Sends a `notify` request. The host replies with `ack` after dispatching it.
+     *
+     * @param expireAfterMillis optional Windows WinRT Toast retention in Action Center (ms);
+     * omitted or 0 leaves the system default
+     */
     fun notify(
         id: String,
         title: String,
@@ -63,8 +68,10 @@ class TrayHost private constructor(
         urgency: String = "normal",
         icon: Path? = null,
         timeoutMillis: Int? = null,
+        expireAfterMillis: Int? = null,
     ) {
         require(timeoutMillis == null || timeoutMillis >= 0) { "timeoutMillis must be >= 0" }
+        require(expireAfterMillis == null || expireAfterMillis >= 0) { "expireAfterMillis must be >= 0" }
         send(
             linkedMapOf(
                 "type" to "notify",
@@ -74,6 +81,7 @@ class TrayHost private constructor(
                 "urgency" to urgency,
                 "icon" to icon?.toAbsolutePath()?.toString(),
                 "timeout" to timeoutMillis,
+                "expireAfter" to expireAfterMillis,
             ),
         )
     }

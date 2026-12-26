@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -148,7 +149,7 @@ func TestWindowsToastNotifier_FallsBackOnWinRTError(t *testing.T) {
 	toast := &WindowsToastNotifier{
 		aumid:    "com.example.SimpleTrayHost",
 		fallback: fallback,
-		show: func(aumid, xml, tag, group string) error {
+		show: func(aumid, xml, tag, group string, _ *time.Time) error {
 			return errors.New("simulated WinRT failure")
 		},
 	}
@@ -169,7 +170,7 @@ func TestWindowsToastNotifier_DoesNotFallbackOnSuccess(t *testing.T) {
 	toast := &WindowsToastNotifier{
 		aumid:    "com.example.SimpleTrayHost",
 		fallback: fallback,
-		show: func(aumid, xml, tag, group string) error {
+		show: func(aumid, xml, tag, group string, _ *time.Time) error {
 			return nil
 		},
 	}
@@ -271,7 +272,7 @@ func TestDispatcher_ClosesToastFallback(t *testing.T) {
 	toast := &WindowsToastNotifier{
 		aumid:    "com.example.SimpleTrayHost",
 		fallback: fallback,
-		show: func(aumid, xml, tag, group string) error {
+		show: func(aumid, xml, tag, group string, _ *time.Time) error {
 			return errors.New("simulated WinRT failure")
 		},
 	}
@@ -391,7 +392,7 @@ func TestWindowsToastNotifier_ShowPassesPayloadToWinRT(t *testing.T) {
 	toast := &WindowsToastNotifier{
 		aumid:    "com.example.SimpleTrayHost",
 		fallback: &toastSpyNotifier{},
-		show: func(aumid, xml, tag, group string) error {
+		show: func(aumid, xml, tag, group string, _ *time.Time) error {
 			calls = append(calls, winRTCall{aumid, xml, tag, group})
 			return nil
 		},
@@ -454,6 +455,64 @@ func TestWindowsToastNotifier_ShowPassesPayloadToWinRT(t *testing.T) {
 	}
 }
 
+func TestWindowsToastNotifier_ExpireAfter(t *testing.T) {
+	fixedNow := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	deadline := toastExpirationDeadline(ipc.IntPtr(60000), fixedNow)
+	if deadline == nil {
+		t.Fatal("positive expireAfter 应产生过期时间")
+	}
+	want := fixedNow.Add(60 * time.Second)
+	if !deadline.Equal(want) {
+		t.Errorf("expireAfter 60000ms deadline = %v, want %v", *deadline, want)
+	}
+	for _, tc := range []struct {
+		name string
+		val  *int
+	}{
+		{"nil 不设置", nil},
+		{"0 不设置", ipc.IntPtr(0)},
+	} {
+		if got := toastExpirationDeadline(tc.val, fixedNow); got != nil {
+			t.Errorf("%s: deadline = %v, want nil", tc.name, *got)
+		}
+	}
+
+	var gotDeadlines []*time.Time
+	toast := &WindowsToastNotifier{
+		aumid:    "com.example.SimpleTrayHost",
+		fallback: &toastSpyNotifier{},
+		show: func(aumid, xml, tag, group string, expireAt *time.Time) error {
+			gotDeadlines = append(gotDeadlines, expireAt)
+			return nil
+		},
+	}
+	before := time.Now()
+	if err := toast.Show(ipc.NotifyMsg{ID: "ea-1", Title: "T", Body: "B", ExpireAfter: ipc.IntPtr(60000)}); err != nil {
+		t.Fatalf("Show(expireAfter) returned error: %v", err)
+	}
+	after := time.Now()
+	if err := toast.Show(ipc.NotifyMsg{ID: "ea-0", Title: "T", Body: "B", ExpireAfter: ipc.IntPtr(0)}); err != nil {
+		t.Fatalf("Show(expireAfter=0) returned error: %v", err)
+	}
+	if err := toast.Show(ipc.NotifyMsg{ID: "ea-nil", Title: "T", Body: "B"}); err != nil {
+		t.Fatalf("Show(no expireAfter) returned error: %v", err)
+	}
+	if len(gotDeadlines) != 3 {
+		t.Fatalf("WinRT called %d times, want 3", len(gotDeadlines))
+	}
+	if gotDeadlines[0] == nil {
+		t.Fatal("正数 expireAfter 未传递给 WinRT")
+	}
+	earliest := before.Add(60 * time.Second)
+	latest := after.Add(60 * time.Second)
+	if gotDeadlines[0].Before(earliest) || gotDeadlines[0].After(latest) {
+		t.Errorf("deadline = %v, want within [%v, %v]", *gotDeadlines[0], earliest, latest)
+	}
+	if gotDeadlines[1] != nil || gotDeadlines[2] != nil {
+		t.Errorf("0/省略 expireAfter 应传 nil, got %v and %v", gotDeadlines[1], gotDeadlines[2])
+	}
+}
+
 func TestWindowsToastNotifier_ShowGuards(t *testing.T) {
 	msg := ipc.NotifyMsg{ID: "n1", Title: "T", Body: "B"}
 
@@ -463,7 +522,7 @@ func TestWindowsToastNotifier_ShowGuards(t *testing.T) {
 		toast := &WindowsToastNotifier{
 			aumid:    " \t ",
 			fallback: fallback,
-			show: func(aumid, xml, tag, group string) error {
+			show: func(aumid, xml, tag, group string, _ *time.Time) error {
 				t.Errorf("空白 AUMID 不应调用 WinRT (aumid=%q)", aumid)
 				return nil
 			},
@@ -497,7 +556,7 @@ func TestWindowsToastNotifier_ShowGuards(t *testing.T) {
 		handled = nil
 		toast := &WindowsToastNotifier{
 			aumid: "com.example.SimpleTrayHost",
-			show: func(aumid, xml, tag, group string) error {
+			show: func(aumid, xml, tag, group string, _ *time.Time) error {
 				return errors.New("simulated WinRT failure")
 			},
 		}
@@ -527,7 +586,7 @@ func TestWindowsToastNotifier_ConcurrentShow(t *testing.T) {
 	toast := &WindowsToastNotifier{
 		aumid:    "com.example.SimpleTrayHost",
 		fallback: fallback,
-		show: func(aumid, xml, tag, group string) error {
+		show: func(aumid, xml, tag, group string, _ *time.Time) error {
 			mu.Lock()
 			tags[tag]++
 			mu.Unlock()

@@ -163,6 +163,14 @@ maximum line length is 64 KiB. stderr is reserved for host logs.
 | `setLocale` | `{"type":"setLocale","id":"l1","locale":"zh-TW"}` | Protocol v2. Re-resolves menu and tooltip text without restarting. Replies `ack` or a non-fatal error. |
 | `shutdown` | `{"type":"shutdown"}` | Graceful exit. |
 
+> **Windows notification scope:** by default the host uses the classic `Shell_NotifyIconW` balloon
+> API. When launched with `--aumid <id>`, it uses the WinRT `ToastNotificationManager` with that
+> AppUserModelID and falls back to the classic path on failure. It does not implement Windows App
+> SDK `AppNotificationManager`. AUMID/shortcut registration is the integrator's responsibility;
+> notification activation is handled by the registered application. The AUMID must already be
+> registered: an unregistered or incorrect AUMID may be accepted by WinRT without showing a
+> notification, and the host cannot reliably detect this and fall back.
+
 ### Host → parent (stdout)
 
 | Type | Example | Notes |
@@ -340,7 +348,7 @@ own loop, and the two communicate through a stable, language-neutral protocol.
 - **Targeted runtime updates** — change an existing item's text, checked state, or enabled state in
   O(1) without rebuilding the menu tree.
 - **Native notifications** — title, body, urgency, icon path, and timeout, with an `ack` after the
-  request is dispatched.
+  request is dispatched. Windows optionally uses WinRT Toast when `--aumid` is provided.
 - **Runtime localization** — explicit `--locale` / `i18n.locale` at startup and `setLocale` over IPC
   at runtime, with a deterministic fallback chain.
 - **Windows polish** — PerMonitorV2 DPI awareness, active tray window reuse, dark-theme icon variant,
@@ -351,7 +359,7 @@ own loop, and the two communicate through a stable, language-neutral protocol.
 
 | Platform | Native backend | Notes |
 | :--- | :--- | :--- |
-| Windows 10/11 | `Shell_NotifyIconW` | PerMonitorV2 DPI; light/dark icon variants |
+| Windows 10/11 | `Shell_NotifyIconW` (default); WinRT Toast (optional `--aumid`) | PerMonitorV2 DPI; light/dark icon variants |
 | macOS | `NSStatusBar` | Template icon support; Notification Center |
 | Linux | StatusNotifierItem over D-Bus | Requires an SNI host (KDE, GNOME with AppIndicator extension, etc.) |
 
@@ -382,4 +390,5 @@ MIT. See [LICENSE](LICENSE).
 The host is built on [`gogpu/systray`](https://github.com/gogpu/systray) (MIT). Notification and
 D-Bus support use [`godbus/dbus`](https://github.com/godbus/dbus) (BSD-2-Clause) and
 [`golang.org/x/sys`](https://pkg.go.dev/golang.org/x/sys) (BSD-3-Clause). macOS FFI uses
-[`go-webgpu/goffi`](https://github.com/go-webgpu/goffi) (MIT).
+[`go-webgpu/goffi`](https://github.com/go-webgpu/goffi) (MIT). Windows Toast/COM FFI uses
+[`go-ole/go-ole`](https://github.com/go-ole/go-ole) (MIT).

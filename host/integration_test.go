@@ -451,6 +451,45 @@ func TestIntegration_ConfigErrors(t *testing.T) {
 	}
 }
 
+// TestIntegration_AUMIDFlagAccepted 验证 --aumid 标志已注册（未注册的标志会使 flag
+// 解析失败并直接退出）：传入 AUMID 后宿主照常完成 ready 握手与 notify 派发回执。
+// 非 Windows 平台忽略该取值，通知仍走平台默认实现。
+func TestIntegration_AUMIDFlagAccepted(t *testing.T) {
+	cfgFile := createTempConfigFile(t, validConfigJSON)
+	tp := startTestHost(t, "--config", cfgFile, "--aumid", "com.example.SimpleTrayHost")
+
+	line, err := tp.readLine(t, 5*time.Second)
+	if err != nil {
+		t.Fatalf("failed to read ready message: %v, stderr: %s", err, tp.stderr.String())
+	}
+	var ready ipc.ReadyMsg
+	if err := json.Unmarshal([]byte(line), &ready); err != nil || ready.Type != ipc.TypeReady {
+		t.Fatalf("unexpected ready message: %s", line)
+	}
+
+	notifyMsg := ipc.NotifyMsg{
+		Type:    ipc.TypeNotify,
+		ID:      "aumid-notif-1",
+		Title:   "AUMID Notification",
+		Body:    "Notify must still be dispatched and acknowledged",
+		Urgency: "normal",
+	}
+	notifyBytes, _ := json.Marshal(notifyMsg)
+	tp.writeLine(t, string(notifyBytes))
+
+	line, err = tp.readLine(t, 5*time.Second)
+	if err != nil {
+		t.Fatalf("failed to read ack for notify: %v", err)
+	}
+	var notifyAck ipc.AckMsg
+	if err := json.Unmarshal([]byte(line), &notifyAck); err != nil {
+		t.Fatalf("failed to parse notify ack %q: %v", line, err)
+	}
+	if notifyAck.Type != ipc.TypeAck || notifyAck.Ref != ipc.TypeNotify || notifyAck.ID != "aumid-notif-1" {
+		t.Errorf("unexpected notify ack: %+v", notifyAck)
+	}
+}
+
 func TestIntegration_IPCErrors(t *testing.T) {
 	cfgFile := createTempConfigFile(t, validConfigJSON)
 	tp := startTestHost(t, "--config", cfgFile)

@@ -1,5 +1,12 @@
 # 项目总体进度日志 (Progress Log)
 
+### 2026-12-26 — Windows 可选 WinRT Toast 通知路径（--aumid）
+
+- 新增 `--aumid <AppUserModelID>` 启动参数：Windows 下传入非空 AUMID 时使用 WinRT `ToastNotificationManager.CreateToastNotifier(aumid)`；未传 AUMID 或 WinRT 调用失败时回退经典 `Shell_NotifyIconW` 路径。
+- 复用公共 `Dispatcher` 的异步队列、图标路径校验、`ack` 与错误上报；`msg.ID` 映射为 Toast Tag、固定 Group；`title/body/icon/urgency/timeout` 做基础映射（本地图标路径转 `file:///` URI，critical 使用 urgent scenario，low 静音，长超时使用 long duration）。
+- 新增纯 Go WinRT/COM FFI（`github.com/go-ole/go-ole`，零 CGO）；AUMID/快捷方式注册与点击激活由集成方负责，宿主不实现 `AppNotificationManager`。IPC 协议未变更；补充 Windows Toast XML、回退与 AUMID 选择测试。
+- Toast Tag 按平台实测限制在安全的 63 个 UTF-16 码元内（恰好 64 码元时 put 成功、get 返回 `E_INVALIDARG`），超长时截断并追加稳定哈希；AUMID 必须已注册，未注册或错误 AUMID 可能被 WinRT 接受但不显示通知且无法可靠回退，已写入 README 与模块文档。Windows notify（含 race）、Linux notify 与 `--aumid` 集成测试全部通过。
+
 ### 2026-12-24 — 修正 Windows 通知左上角图标缺失与通知风暴 HICON 复用
 
 - 根因：`host/dpi_windows.go` 对未注册的 AUMID `"SimpleTrayHost"` 调用 `SetCurrentProcessExplicitAppUserModelID`，Windows 11 因而按未注册应用身份解析通知左上角槽位并显示为空；移除该调用后 `hBalloonIcon` 正常显示小图标/大图标。

@@ -10,7 +10,7 @@
 | **IPC 协议与通信** (`ipc`) | 进程间通信层 | stdio 极简 6 消息帧编解码、缓冲区背压控制、叶子点击转发与通知派发 | 审查与测试闭环 (Approve) | [`modules/ipc.md`](modules/ipc.md)（详见 [`spec`](docs/superpowers/specs/2026-10-16-ipc-design.md)） | [`modules/ipc_progress.md`](modules/ipc_progress.md) |
 | **生命周期守护** (`lifecycle`) | 进程治理层 | 配置加载与就绪握手、stdin EOF 毫秒级自杀、内核死亡信号绑定与资源注销 | 审查与测试闭环 (Approve) | [`modules/lifecycle.md`](modules/lifecycle.md)（详见 [`spec`](docs/superpowers/specs/2026-10-16-lifecycle-design.md)） | [`modules/lifecycle_progress.md`](modules/lifecycle_progress.md) |
 | **托盘与菜单调度** (`tray_menu`) | 原生 UI 呈现层 | 本地配置驱动构建、多层子菜单本地展开自闭环、叶子动作点击映射、托盘图标与 Tooltip | 审查与测试闭环 (Approve) | [`modules/tray_menu.md`](modules/tray_menu.md)（详见 [`spec`](docs/superpowers/specs/2026-10-16-tray-menu-design.md)） | [`modules/tray_menu_progress.md`](modules/tray_menu_progress.md) |
-| **系统通知分发** (`notification`) | 系统服务对接层 | 纯 Go D-Bus (Linux) 与 Win32 原生通知、大图标只读与尽力而为降级机制 | 审查与测试闭环 (Approve) | [`modules/notification.md`](modules/notification.md)（详见 [`spec`](docs/superpowers/specs/2026-10-16-notification-design.md)） | [`modules/notification_progress.md`](modules/notification_progress.md) |
+| **系统通知分发** (`notification`) | 系统服务对接层 | Linux D-Bus、Windows 经典 `Shell_NotifyIconW` 与可选 WinRT Toast、macOS `UNUserNotificationCenter`；公共异步队列、图标校验、`ack` 与错误上报 | 审查与测试闭环 (Approve) | [`modules/notification.md`](modules/notification.md)（详见 [`spec`](docs/superpowers/specs/2026-10-16-notification-design.md)） | [`modules/notification_progress.md`](modules/notification_progress.md) |
 
 ## 后续里程碑
 1. **里程碑 1（已完成）**：Go 宿主进程各模块完整实现、自动化测试与 Windows 交互验证。

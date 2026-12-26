@@ -138,7 +138,12 @@ func NewWindowsNotifier() *WindowsNotifier {
 }
 
 // DefaultNotifier 返回 Windows 平台的默认 Notifier 实现。
-func DefaultNotifier() Notifier {
+// 传入非空 AUMID 时使用 WinRT ToastNotificationManager，失败回退经典通知路径；
+// 未传入时保持经典 Shell_NotifyIconW 行为。
+func DefaultNotifier(aumid ...string) Notifier {
+	if len(aumid) > 0 && strings.TrimSpace(aumid[0]) != "" {
+		return NewWindowsToastNotifier(aumid[0], NewWindowsNotifier())
+	}
 	return NewWindowsNotifier()
 }
 

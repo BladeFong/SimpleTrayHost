@@ -40,7 +40,7 @@ func NewDarwinNotifier() *DarwinNotifier {
 }
 
 // DefaultNotifier 返回 macOS 平台的默认 Notifier 实现。
-func DefaultNotifier() Notifier {
+func DefaultNotifier(aumid ...string) Notifier {
 	return NewDarwinNotifier()
 }
 

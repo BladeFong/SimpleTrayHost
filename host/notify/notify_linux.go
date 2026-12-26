@@ -33,7 +33,7 @@ func NewLinuxNotifier(conn *dbus.Conn, idMap *BoundedIDMap) *LinuxNotifier {
 }
 
 // DefaultNotifier 返回 Linux 平台的默认 Notifier 实现。
-func DefaultNotifier() Notifier {
+func DefaultNotifier(aumid ...string) Notifier {
 	conn, _ := dbus.SessionBus()
 	return NewLinuxNotifier(conn, NewBoundedIDMap(DefaultIDMapCapacity))
 }

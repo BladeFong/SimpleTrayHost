@@ -142,6 +142,12 @@ tray.notify("n1", "服务已停止", "后台服务已停止运行。")
 | `setLocale` | `{"type":"setLocale","id":"l1","locale":"zh-TW"}` | protocol v2。不重启进程切换菜单与 tooltip 文案。回 `ack` 或非致命错误。 |
 | `shutdown` | `{"type":"shutdown"}` | 优雅退出。 |
 
+> **Windows 通知范围**：宿主默认使用经典 `Shell_NotifyIconW` 气泡通知 API；传入
+> `--aumid <id>` 时改用 WinRT `ToastNotificationManager`，失败回退经典路径。宿主不实现
+> Windows App SDK `AppNotificationManager`。AUMID/快捷方式注册由集成方负责，通知点击激活由
+> 已注册的应用处理。AUMID 必须已注册：未注册或错误的 AUMID 可能被 WinRT 接受但不显示通知，
+> 宿主无法可靠识别该情况并回退。
+
 ### 宿主 → 父进程（stdout）
 
 | 类型 | 示例 | 说明 |
@@ -299,7 +305,7 @@ SimpleTrayHost 把托盘移入一个只负责原生事件循环的小进程，�
 - **生命周期同生共死**：stdin EOF 或管道断开立即退出；Linux 额外绑定 `PR_SET_PDEATHSIG`，父进程被杀也不留孤儿托盘。
 - **配置完全驱动**：动作项、URL 项、复选框、分割线、多层子菜单静态声明，JSON Schema 可校验。
 - **定向属性更新**：运行期 O(1) 修改已有项的文本、勾选、禁用状态，不重建菜单树。
-- **原生通知**：标题、正文、紧急级别、图标路径、超时，派发后回执 `ack`。
+- **原生通知**：标题、正文、紧急级别、图标路径、超时，派发后回执 `ack`；Windows 传入 `--aumid` 时可选用 WinRT Toast。
 - **运行期多语言**：启动期 `--locale` / `i18n.locale`，运行期 `setLocale` 热切换，回退链确定。
 - **Windows 原生体验**：PerMonitorV2 DPI、活跃托盘窗口复用、暗色主题图标、`critical` 通知 `NIIF_ERROR` 样式。
 - **macOS 模板图标**：单色素材由系统按菜单栏明暗自动渲染。
@@ -308,7 +314,7 @@ SimpleTrayHost 把托盘移入一个只负责原生事件循环的小进程，�
 
 | 平台 | 原生后端 | 说明 |
 | :--- | :--- | :--- |
-| Windows 10/11 | `Shell_NotifyIconW` | PerMonitorV2 DPI；明暗主题图标变体 |
+| Windows 10/11 | `Shell_NotifyIconW`（默认）；WinRT Toast（可选 `--aumid`） | PerMonitorV2 DPI；明暗主题图标变体 |
 | macOS | `NSStatusBar` | 模板图标；Notification Center |
 | Linux | StatusNotifierItem（D-Bus） | 需要 SNI 宿主（KDE、带 AppIndicator 扩展的 GNOME 等） |
 
@@ -334,4 +340,4 @@ docs/ipc-protocol.md  IPC 协议规范
 
 MIT，见 [LICENSE](LICENSE)。
 
-核心依赖：[`gogpu/systray`](https://github.com/gogpu/systray)（MIT）；通知与 D-Bus 使用 [`godbus/dbus`](https://github.com/godbus/dbus)（BSD-2-Clause）与 [`golang.org/x/sys`](https://pkg.go.dev/golang.org/x/sys)（BSD-3-Clause）；macOS FFI 使用 [`go-webgpu/goffi`](https://github.com/go-webgpu/goffi)（MIT）。
+核心依赖：[`gogpu/systray`](https://github.com/gogpu/systray)（MIT）；通知与 D-Bus 使用 [`godbus/dbus`](https://github.com/godbus/dbus)（BSD-2-Clause）与 [`golang.org/x/sys`](https://pkg.go.dev/golang.org/x/sys)（BSD-3-Clause）；macOS FFI 使用 [`go-webgpu/goffi`](https://github.com/go-webgpu/goffi)（MIT）；Windows Toast/COM FFI 使用 [`go-ole/go-ole`](https://github.com/go-ole/go-ole)（MIT）。

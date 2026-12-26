@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### feat(host): Windows 可选 WinRT Toast 通知路径（--aumid）
+
+- 新增启动参数 `--aumid <AppUserModelID>`：传入非空 AUMID 时，Windows 通知改用 WinRT `ToastNotificationManager.CreateToastNotifier(aumid)`，复用公共异步队列、图标校验、`ack` 与错误上报；未传 AUMID 或 WinRT 调用失败时回退经典 `Shell_NotifyIconW` 路径。
+- Toast 使用 `msg.ID` 作为 Tag、固定 Group 进行通知标识；Tag 限制在安全的 63 个 UTF-16 码元内，超长时截断并追加稳定哈希。`title/body/icon/urgency/timeout` 做基础映射（本地图标路径转为 `file:///` URI，critical 使用 urgent scenario，low 静音，长超时使用 long duration）。
+- 新增纯 Go WinRT/COM FFI（`github.com/go-ole/go-ole`，零 CGO）；AUMID/快捷方式注册与点击激活由集成方负责，宿主不实现 `AppNotificationManager`。AUMID 必须已注册：未注册/错误 AUMID 可能被 WinRT 接受但不显示通知，宿主无法可靠识别并回退。IPC 协议未变更。
+
 ### fix(host): 修正 Windows 通知左上角图标缺失与通知风暴 HICON 复用
 
 - 移除 `host/dpi_windows.go` 的 `SetCurrentProcessExplicitAppUserModelID("SimpleTrayHost")` 调用：未注册 AUMID 时该声明会使 Windows 11 通知左上角应用身份图标槽位留空；移除后 `hBalloonIcon` 正常显示通知图标。

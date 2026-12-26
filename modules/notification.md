@@ -53,3 +53,32 @@
 10. **Windows 通知左上角图标 AUMID 移除、GDI+ 文件加载与 HICON 路径缓存**：
    - 未注册 AUMID 的便携宿主调用 `SetCurrentProcessExplicitAppUserModelID` 会让 Windows 11 通知左上角应用身份槽位留空；移除该声明后，旧气球通知的 `hBalloonIcon` 正常作为通知图标展示。
    - HICON 创建改为从文件路径走 GDI+（`GdipCreateBitmapFromFile` → 缩放 256×256 → `GdipCreateHICONFromBitmap`）；按路径缓存（`os.Stat` size/mtime 校验）复用同一 HICON，文件变化才重建并保留旧句柄到 `Close()`，由 `Close()` 统一销毁，替代第 8 条的逐通知延迟释放机制，避免通知风暴期间旧句柄过早失效和每条通知重复 GDI+ 开销。
+
+11. **Windows 可选 WinRT Toast 通知路径（`--aumid`）**：
+   - 集成方通过启动参数显式传入已注册的 AppUserModelID；宿主在 Windows 上使用 `ToastNotificationManager.CreateToastNotifier(aumid)`，未传 AUMID 或 WinRT 调用失败时回退经典 `Shell_NotifyIconW`。
+   - 复用公共 `Dispatcher` 的异步队列、图标校验、`ack` 与错误上报；`msg.ID` 映射为 Toast Tag、固定 Group；Tag 限制在安全的 63 个 UTF-16 码元内，超长时截断并追加稳定哈希；`title/body/icon/urgency/timeout` 做基础映射，本地图标路径转 `file:///` URI。
+   - 通过 `github.com/go-ole/go-ole` 调用 WinRT/COM（纯 Go 零 CGO）；AUMID/快捷方式注册、点击激活由集成方负责；不实现 Windows App SDK `AppNotificationManager`。AUMID 必须已注册：未注册/错误 AUMID 可能被 WinRT 接受但不显示通知，宿主无法可靠识别并回退。
+
+---
+
+# 现状
+
+## 架构现状
+通知模块采用“公共异步派发层 + 平台原生后端”结构：`host/notify/notify.go` 的 `Dispatcher` 负责异步队列（默认容量 256）、图标 `os.Stat` 校验、默认 5000ms 超时、失败 stderr 警告与 `ack` 回执；`DefaultNotifier(aumid ...string)` 按平台选择后端。宿主只读业务端图标路径，不管理图标缓存。
+
+## 各节点实现状态
+
+- **公共派发层（已落地）**：`Dispatcher`、`BoundedIDMap`、`DefaultNotifier(aumid ...string)`；入口为 `host/main.go` 的 `--aumid` 参数。权威实现：`host/notify/notify.go`。
+- **Windows 经典气泡通知（已落地，默认路径）**：`Shell_NotifyIconW(NIF_INFO)`；动态探测托盘 uID；GDI+ 文件加载 HICON 并按路径缓存，`Close()` 统一释放；`critical` 使用 `NIIF_ERROR`，图标可用时使用 `NIIF_USER | NIIF_LARGE_ICON`。权威实现：`host/notify/notify_windows.go`。
+- **Windows 可选 WinRT Toast（已落地）**：传入非空 `--aumid` 时使用 `ToastNotificationManager.CreateToastNotifier(aumid)`；复用公共层；`msg.ID` 映射 Tag（上限 63 个 UTF-16 码元，超长截断并追加稳定哈希）、固定 Group；WinRT 调用失败回退经典路径；AUMID/快捷方式注册与点击激活由集成方负责。权威实现：`host/notify/toast_windows.go`。
+- **macOS 通知（已落地）**：`UNUserNotificationCenter` + `UNNotificationAttachment`，纯 Go ObjC/Blocks FFI（`goffi`）；裸可执行文件（无 App Bundle）返回错误，图标附件失败降级为无图标通知。权威实现：`host/notify/notify_darwin.go`、`host/notify/notify_darwin_objc.go`。
+- **Linux 通知（已落地）**：D-Bus `org.freedesktop.Notifications.Notify`，`BoundedIDMap` 维护 `replacesId`。权威实现：`host/notify/notify_linux.go`。
+- **其他平台兜底（已落地）**：空实现 `OtherNotifier`。权威实现：`host/notify/notify_other.go`。
+- **已废止**：`SetCurrentProcessExplicitAppUserModelID("SimpleTrayHost")`（导致未注册 AUMID 的通知左上角槽位空白）；按通知销毁 HICON 的 tracker 机制（由路径缓存替代）。
+
+## 生效口径
+
+- `--aumid` 为空：Windows 走经典 `Shell_NotifyIconW`。
+- `--aumid` 非空：优先 WinRT Toast；WinRT 调用失败回退经典路径；AUMID 未注册或错误时 WinRT 可能接受但不展示，宿主无法可靠回退，集成方须保证 AUMID 已注册（含快捷方式/注册表登记）。
+- 宿主不实现 Windows App SDK `AppNotificationManager`，不修改 IPC 协议（`ready.protocol=2`）。
+- 通知点击激活不由宿主处理；Windows Toast 的点击激活由已注册应用负责。

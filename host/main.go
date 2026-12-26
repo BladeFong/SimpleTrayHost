@@ -116,8 +116,10 @@ func main() {
 	//    config i18n.locale（宿主不自动探测系统语言，仅对启用 i18n 块的配置生效）
 	var configPath string
 	var localeFlag string
+	var aumidFlag string
 	flag.StringVar(&configPath, "config", "", "path to JSON configuration file")
 	flag.StringVar(&localeFlag, "locale", "", "override UI language tag (BCP47, e.g. zh-CN) for i18n-enabled configs")
+	flag.StringVar(&aumidFlag, "aumid", "", "optional Windows AppUserModelID for WinRT toast notifications (Windows only)")
 	flag.Parse()
 
 	// 编译期条件分支：若带有 demo 构建标签且无参运行，则启动内置测试预览
@@ -151,7 +153,7 @@ func main() {
 
 	// 5. 实例化标准通信与分发组件
 	writer := ipc.NewWriter(os.Stdout)
-	notifier := notify.DefaultNotifier()
+	notifier := notify.DefaultNotifier(aumidFlag)
 	dispatcher := notify.NewDispatcher(notifier, writer, func(err ipc.ErrorMsg) {
 		_ = writer.Send(err)
 	})

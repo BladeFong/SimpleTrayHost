@@ -13,7 +13,7 @@ func NewOtherNotifier() *OtherNotifier {
 }
 
 // DefaultNotifier 返回兜底平台的 Notifier 实现。
-func DefaultNotifier() Notifier {
+func DefaultNotifier(aumid ...string) Notifier {
 	return NewOtherNotifier()
 }
 

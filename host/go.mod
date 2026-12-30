@@ -10,4 +10,4 @@ require (
 	golang.org/x/sys v0.51.0
 )
 
-replace github.com/gogpu/systray => github.com/BladeFong/systray v0.4.4-0.20261230030641-9979c0e2fb25
+replace github.com/gogpu/systray => github.com/BladeFong/systray v0.4.4-fork.1

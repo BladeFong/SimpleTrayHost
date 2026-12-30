@@ -88,6 +88,7 @@ tray.notify("n1", "服务已停止", "后台服务已停止运行。")
 | `icon` | 必填，仅 PNG，建议 ≥64×64 px 以适配高分屏。 |
 | `iconDark` | 可选，Windows 暗色主题变体；其他平台忽略。 |
 | `template` | 可选，macOS 上作为模板图应用，由系统按明暗自动渲染。 |
+| `menu[].icon` | 可选，菜单项启动期静态 PNG 图标（相对配置文件目录或绝对路径；分割线禁止设置）。缺失/不可读不阻塞启动，上报非致命 `RESOURCE_NOT_FOUND`。 |
 
 图标缺失或为空不阻塞启动。宿主在 `ready` 之后上报非致命 `RESOURCE_NOT_FOUND`，并在 stderr 记录警告。
 

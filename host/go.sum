@@ -1,5 +1,5 @@
-github.com/BladeFong/systray v0.4.4-0.20261230030641-9979c0e2fb25 h1:edGJgb+bWTc51WkuczQC5eyqzksxNOOcrQpyuq6kj3s=
-github.com/BladeFong/systray v0.4.4-0.20261230030641-9979c0e2fb25/go.mod h1:lvgnX/QLS0ZrEekmfCYu8eLPrrAWzkFLj+rPr6A33H4=
+github.com/BladeFong/systray v0.4.4-fork.1 h1:+H4acnzlj4iWyD7j1+4cyII7qdQKlk18D2ZutMWyKSE=
+github.com/BladeFong/systray v0.4.4-fork.1/go.mod h1:lvgnX/QLS0ZrEekmfCYu8eLPrrAWzkFLj+rPr6A33H4=
 github.com/go-ole/go-ole v1.3.0 h1:Dt6ye7+vXGIKZ7Xtk4s6/xVdGDQynvom7xCFEdWr6uE=
 github.com/go-ole/go-ole v1.3.0/go.mod h1:5LS6F96DhAwUc7C+1HLexzMXY1xGRSryjyPPKW6zv78=
 github.com/go-webgpu/goffi v0.6.10 h1:jzrLGwI8OiDm4T58xQX3qGZO0lzv0hUbn0WcOoVMd9s=

@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-30
+
+### feat(host): 适配 systray v0.4.3，支持静态菜单项图标与动态通知来源名
+
+- 依赖升级至 `github.com/gogpu/systray v0.4.3`（暂 `replace` 至 `github.com/BladeFong/systray v0.4.4-fork.1`，携带上游 PR #89 的 Windows `HMENU` 菜单项图标与 macOS 子菜单容器图标支持；待上游合入发版后切回官方 tag），`host/go.mod` 升级至 `go 1.27.0`。
+- 适配 `systray.New(&systray.Options{ID: ...})` 与 Windows `FNV-32a(externalID) | 0x80000000` 确定性 `NOTIFYICONDATA.uID` 探测（保留旧版 `1..1024` 回退）。
+- 通知来源名去硬编码：Linux D-Bus `app_name` 与 Windows WinRT Toast `group` 默认取定稿后的 `cfg.Tooltip`（空串回退 `simple-tray-host`），`setLocale` 切换语言后同步刷新；同时透传给 `trayIcon.SetAppName(...)`。
+- `MenuItem` 与 `config.schema.json` 新增启动期静态 `icon` 字段（仅 PNG，相对配置文件目录或绝对路径；分割线禁止配置；缺失/不可读按既有策略软降级并上报非致命 `RESOURCE_NOT_FOUND`）；不改动 IPC 协议，不放开 `submenu` 容器 `id`。
+
 ### feat(host): notify 新增 expireAfter 控制 Windows Toast 操作中心停留时长
 
 - IPC 协议升级到 v3：`notify` 新增可选字段 `expireAfter`（毫秒），与展示时长 `timeout` 独立；省略或 `0` 不设置 `ExpirationTime`，大于 `0` 时在 WinRT Toast 派发时计算 `now + expireAfter` 并设置 `ToastNotification.ExpirationTime`；负数或超过 `MaxInt32` 返回非致命 `INVALID_JSON`。

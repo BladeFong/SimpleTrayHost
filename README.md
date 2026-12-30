@@ -96,6 +96,7 @@ remove nodes. This keeps the native tree and the parent's view of it in sync.
 | `icon` | Required. PNG only. Use a source of at least 64×64 px for HiDPI displays. |
 | `iconDark` | Optional Windows dark-theme variant; ignored on other platforms. |
 | `template` | Optional. On macOS the icon is applied as a template image and rendered theme-aware. |
+| `menu[].icon` | Optional. Static startup PNG icon for a menu item (relative to config or absolute; disallowed on separators). Missing or unreadable files degrade gracefully with a non-fatal `RESOURCE_NOT_FOUND`. |
 
 A missing or empty icon does not block startup. The host reports a non-fatal `RESOURCE_NOT_FOUND`
 after `ready` and logs a warning to stderr.

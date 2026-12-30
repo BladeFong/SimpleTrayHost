@@ -75,6 +75,10 @@
           ],
           "description": "Display label for the menu item. Set to null for separators."
         },
+        "icon": {
+          "type": "string",
+          "description": "Optional path to a static PNG icon for the menu item, relative to config or absolute. PNG only; not allowed on separators. Missing or unreadable files degrade gracefully with a non-fatal RESOURCE_NOT_FOUND error."
+        },
         "url": {
           "type": "string",
           "description": "URL to open in default browser on click. Handled locally by host without IPC."

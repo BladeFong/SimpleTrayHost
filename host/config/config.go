@@ -33,6 +33,7 @@ const (
 type MenuItem struct {
 	ID       string     `json:"id,omitempty"`
 	Text     *string    `json:"text"`
+	Icon     string     `json:"icon,omitempty"`
 	URL      string     `json:"url,omitempty"`
 	Disabled bool       `json:"disabled,omitempty"`
 	Checked  *bool      `json:"checked,omitempty"`
@@ -167,6 +168,9 @@ func validateMenuItem(item *MenuItem, seenIDs map[string]bool) error {
 	if item.Text == nil {
 		if item.ID != "" {
 			return fmt.Errorf("%w: separator cannot have id %q", ErrInvalidItem, item.ID)
+		}
+		if item.Icon != "" {
+			return fmt.Errorf("%w: separator cannot have icon %q", ErrInvalidItem, item.Icon)
 		}
 		if item.URL != "" {
 			return fmt.Errorf("%w: separator cannot have url %q", ErrInvalidItem, item.URL)

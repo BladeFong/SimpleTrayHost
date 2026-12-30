@@ -862,3 +862,46 @@ func TestToastImageSource(t *testing.T) {
 		}
 	})
 }
+
+func TestWindowsToastNotifier_SetAppName(t *testing.T) {
+	var gotGroup string
+	toast := &WindowsToastNotifier{
+		aumid:    "com.example.App",
+		fallback: &toastSpyNotifier{},
+		show: func(_, _, _, group string, _ *time.Time) error {
+			gotGroup = group
+			return nil
+		},
+	}
+	if err := toast.Show(ipc.NotifyMsg{ID: "1", Title: "t"}); err != nil {
+		t.Fatalf("Show default: %v", err)
+	}
+	if gotGroup != DefaultAppName {
+		t.Fatalf("default group = %q, want %q", gotGroup, DefaultAppName)
+	}
+
+	toast.SetAppName("  BLE Notification Sync  ")
+	if err := toast.Show(ipc.NotifyMsg{ID: "2", Title: "t"}); err != nil {
+		t.Fatalf("Show custom: %v", err)
+	}
+	if gotGroup != "BLE Notification Sync" {
+		t.Fatalf("custom group = %q, want %q", gotGroup, "BLE Notification Sync")
+	}
+
+	longName := strings.Repeat("AppName-", 12)
+	toast.SetAppName(longName)
+	if err := toast.Show(ipc.NotifyMsg{ID: "3", Title: "t"}); err != nil {
+		t.Fatalf("Show long: %v", err)
+	}
+	if units := len(utf16.Encode([]rune(gotGroup))); units > toastTagMaxUTF16 {
+		t.Fatalf("normalized group length = %d UTF-16 units, want <= %d", units, toastTagMaxUTF16)
+	}
+
+	toast.SetAppName("   ")
+	if err := toast.Show(ipc.NotifyMsg{ID: "4", Title: "t"}); err != nil {
+		t.Fatalf("Show blank: %v", err)
+	}
+	if gotGroup != DefaultAppName {
+		t.Fatalf("blank group should fall back to %q, got %q", DefaultAppName, gotGroup)
+	}
+}

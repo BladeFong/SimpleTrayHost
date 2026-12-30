@@ -16,9 +16,30 @@ import (
 
 // LinuxNotifier 通过 Session D-Bus 实现 Linux 下的原生桌面通知与原位更新。
 type LinuxNotifier struct {
-	mu    sync.Mutex
-	conn  *dbus.Conn
-	idMap *BoundedIDMap
+	mu      sync.Mutex
+	conn    *dbus.Conn
+	idMap   *BoundedIDMap
+	appName string
+}
+
+// SetAppName 设置 D-Bus 通知来源名（app_name）；空串或全空白时回退 DefaultAppName。
+func (n *LinuxNotifier) SetAppName(name string) {
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	n.appName = strings.TrimSpace(name)
+	n.mu.Unlock()
+}
+
+func (n *LinuxNotifier) getAppName() string {
+	n.mu.Lock()
+	name := n.appName
+	n.mu.Unlock()
+	if name == "" {
+		return DefaultAppName
+	}
+	return name
 }
 
 // NewLinuxNotifier 使用指定的 D-Bus 连接和映射表创建 LinuxNotifier。
@@ -126,7 +147,7 @@ func (n *LinuxNotifier) Show(msg ipc.NotifyMsg) error {
 	obj := conn.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
 	call := obj.Call(
 		"org.freedesktop.Notifications.Notify", 0,
-		"simple-tray-host",
+		n.getAppName(),
 		replacesID,
 		msg.Icon,
 		msg.Title,

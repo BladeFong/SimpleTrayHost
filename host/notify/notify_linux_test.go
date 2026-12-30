@@ -343,4 +343,19 @@ func TestLinuxNotifier_Close(t *testing.T) {
 	}
 }
 
+func TestLinuxNotifier_SetAppName(t *testing.T) {
+	notifier := NewLinuxNotifier(nil, NewBoundedIDMap(10))
+	if got := notifier.getAppName(); got != DefaultAppName {
+		t.Fatalf("default appName = %q, want %q", got, DefaultAppName)
+	}
+	notifier.SetAppName("  Near Connect  ")
+	if got := notifier.getAppName(); got != "Near Connect" {
+		t.Fatalf("custom appName = %q, want %q", got, "Near Connect")
+	}
+	notifier.SetAppName("   ")
+	if got := notifier.getAppName(); got != DefaultAppName {
+		t.Fatalf("blank appName should fall back to %q, got %q", DefaultAppName, got)
+	}
+}
+
 

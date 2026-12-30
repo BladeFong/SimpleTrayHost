@@ -92,6 +92,14 @@ func resolveIconPath(configPath, iconPath string) string {
 	return iconPath
 }
 
+// resolveAppName 返回通知来源名：优先使用定稿后的 cfg.Tooltip，空串时回退 DefaultAppName。
+func resolveAppName(tooltip string) string {
+	if trimmed := strings.TrimSpace(tooltip); trimmed != "" {
+		return trimmed
+	}
+	return notify.DefaultAppName
+}
+
 // loadIconBytes 读取图标文件内容；读取失败或文件为空时输出 stderr 警告并返回错误，由调用方决定是否上报父进程。
 func loadIconBytes(kind, configPath, iconPath string) ([]byte, error) {
 	resolved := resolveIconPath(configPath, iconPath)
@@ -154,17 +162,33 @@ func main() {
 	// 5. 实例化标准通信与分发组件
 	writer := ipc.NewWriter(os.Stdout)
 	notifier := notify.DefaultNotifier(aumidFlag)
+	appName := resolveAppName(cfg.Tooltip)
+	if setter, ok := notifier.(notify.AppNameSetter); ok {
+		setter.SetAppName(appName)
+	}
 	dispatcher := notify.NewDispatcher(notifier, writer, func(err ipc.ErrorMsg) {
 		_ = writer.Send(err)
 	})
 
 	// 6. 实例化托盘菜单引擎并构建原生菜单。
-	//    点击回调提取为共享闭包：setLocale 热切换重建的新引擎复用同一回调，
-	//    新旧引擎的 click 事件走同一条 stdout 通道，事件流对父进程无感
+	//    点击回调与菜单项图标加载器提取为共享闭包：setLocale 热切换重建的新引擎复用。
+	//    图标加载失败不阻塞启动；错误先收集，待 ready 之后上报，保证 ready 始终是首条消息。
 	onClick := func(actionID string, checked *bool) {
 		_ = writer.Send(ipc.NewClickMsgWithChecked(actionID, checked))
 	}
+	var iconErrors []ipc.ErrorMsg
+	collectMenuIconLoader := func(dst *[]ipc.ErrorMsg) func(string) ([]byte, error) {
+		return func(iconPath string) ([]byte, error) {
+			data, err := loadIconBytes("menu item icon", configPath, iconPath)
+			if err != nil {
+				*dst = append(*dst, ipc.NewErrorMsg(ipc.ErrCodeResourceNotFound, err.Error(), false))
+				return nil, err
+			}
+			return data, nil
+		}
+	}
 	menuEngine := tray.NewMenuEngine(cfg, onClick)
+	menuEngine.SetIconLoader(collectMenuIconLoader(&iconErrors))
 	menu, err := menuEngine.Build()
 	if err != nil {
 		_ = writer.Send(ipc.NewErrorMsg(ipc.ErrCodeTrayInitFailed, err.Error(), true))
@@ -178,7 +202,15 @@ func main() {
 	state := &trayState{engine: menuEngine, locale: localeResolver.StartupLocale()}
 
 	// 7. 实例化系统托盘并加载图标与元数据
-	trayIcon := systray.New()
+	notify.RegisterTrayExternalID(appName)
+	trayIcon, err := systray.New(&systray.Options{ID: appName})
+	if err != nil {
+		_ = writer.Send(ipc.NewErrorMsg(ipc.ErrCodeTrayInitFailed, err.Error(), true))
+		dispatcher.Close()
+		_ = writer.Close()
+		os.Exit(1)
+	}
+	trayIcon.SetAppName(appName)
 	// 左键单击响应：Windows/Linux 由底层库 OnClick 触发；macOS 挂载菜单后
 	// 左键由系统直接展开菜单（OnClick 不触发），行为保持系统默认
 	trayIcon.OnClick(func() {
@@ -191,8 +223,7 @@ func main() {
 	trayIcon.SetTooltip(cfg.Tooltip)
 	trayIcon.SetMenu(menu)
 
-	// 图标加载失败不阻塞启动；错误先收集，待 ready 之后上报，保证 ready 始终是首条消息
-	var iconErrors []ipc.ErrorMsg
+	// 顶层托盘图标加载失败同样不阻塞启动，合并到 iconErrors 中于 ready 之后上报
 	if cfg.Icon != "" {
 		iconBytes, err := loadIconBytes("tray icon", configPath, cfg.Icon)
 		if err != nil {
@@ -293,7 +324,9 @@ func main() {
 				fmt.Sprintf("setLocale %q: %v", tag, err), false))
 			return
 		}
+		var rebuildIconErrors []ipc.ErrorMsg
 		engine := tray.NewMenuEngine(resolved, onClick)
+		engine.SetIconLoader(collectMenuIconLoader(&rebuildIconErrors))
 		menu, err := engine.Build()
 		if err != nil {
 			// 定稿源自启动期已校验的原始树，构建失败仅可能是底层托盘异常；
@@ -313,10 +346,18 @@ func main() {
 		// 后两者为 gogpu/systray v0.3.0 的已知平台限制，宿主无法自建主线程泵绕过，
 		// 完整修复待上游库增强；linux 无任何限制。
 		trayIcon.SetTooltip(resolved.Tooltip)
+		nextAppName := resolveAppName(resolved.Tooltip)
+		trayIcon.SetAppName(nextAppName)
+		if setter, ok := notifier.(notify.AppNameSetter); ok {
+			setter.SetAppName(nextAppName)
+		}
 		trayIcon.SetMenu(menu)
 		state.Swap(engine, tag)
 
 		_ = writer.Send(ipc.NewAckMsg(ipc.TypeSetLocale, msg.ID))
+		for _, iconErr := range rebuildIconErrors {
+			_ = writer.Send(iconErr)
+		}
 	})
 	go func() {
 		_ = reader.Listen()

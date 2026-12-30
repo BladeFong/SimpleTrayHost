@@ -1578,3 +1578,71 @@ func TestMenuEngine_TriggerLeftClick_RebuildResetsTarget(t *testing.T) {
 		t.Errorf("expected response after rebuild with default target, got %d", callCount)
 	}
 }
+
+func getItemIcon(t *testing.T, item *systray.MenuItem) []byte {
+	t.Helper()
+	itemElem := reflect.ValueOf(item).Elem()
+	implField := itemElem.FieldByName("impl")
+	implPtr := reflect.NewAt(implField.Type(), unsafe.Pointer(implField.UnsafeAddr())).Elem()
+	iconField := implPtr.Elem().FieldByName("Icon")
+	iconVal := reflect.NewAt(iconField.Type(), unsafe.Pointer(iconField.UnsafeAddr())).Elem()
+	return iconVal.Interface().([]byte)
+}
+
+func TestMenuEngine_StaticMenuItemIcon(t *testing.T) {
+	subIcon := []byte("fake-sub-png")
+	actIcon := []byte("fake-act-png")
+	var missing []string
+
+	engine := NewMenuEngine(&config.Config{
+		Icon:    "tray.png",
+		Tooltip: "App",
+		Menu: []config.MenuItem{
+			{
+				Text: config.StringPtr("Syncthing"),
+				Icon: "syncthing.png",
+				Submenu: []config.MenuItem{
+					{ID: "restart", Text: config.StringPtr("Restart"), Icon: "restart.png"},
+					{ID: "missing", Text: config.StringPtr("Missing"), Icon: "nope.png"},
+				},
+			},
+		},
+	}, nil)
+	engine.SetIconLoader(func(path string) ([]byte, error) {
+		switch path {
+		case "syncthing.png":
+			return subIcon, nil
+		case "restart.png":
+			return actIcon, nil
+		default:
+			missing = append(missing, path)
+			return nil, errors.New("not found")
+		}
+	})
+
+	root, err := engine.Build()
+	if err != nil {
+		t.Fatalf("Build failed: %v", err)
+	}
+	subItem := getMenuItemAt(t, root, 0)
+	if !bytes.Equal(getItemIcon(t, subItem), subIcon) {
+		t.Errorf("submenu icon = %q, want %q", getItemIcon(t, subItem), subIcon)
+	}
+	restartItem, ok := engine.GetItem("restart")
+	if !ok {
+		t.Fatal("restart item not found")
+	}
+	if !bytes.Equal(getItemIcon(t, restartItem), actIcon) {
+		t.Errorf("action icon = %q, want %q", getItemIcon(t, restartItem), actIcon)
+	}
+	missingItem, ok := engine.GetItem("missing")
+	if !ok {
+		t.Fatal("missing item not found")
+	}
+	if len(getItemIcon(t, missingItem)) != 0 {
+		t.Errorf("expected empty icon for missing file, got %q", getItemIcon(t, missingItem))
+	}
+	if len(missing) != 1 || missing[0] != "nope.png" {
+		t.Errorf("expected missing loader call for nope.png, got %v", missing)
+	}
+}

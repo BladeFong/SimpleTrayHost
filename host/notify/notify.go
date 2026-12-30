@@ -19,7 +19,15 @@ const (
 
 	// DefaultTimeoutMs 默认通知超时毫秒数（5秒）。
 	DefaultTimeoutMs = 5000
+
+	// DefaultAppName 通知来源名/分组名未配置或为空时的兜底默认值。
+	DefaultAppName = "simple-tray-host"
 )
+
+// AppNameSetter 由支持运行期设置通知来源名（Linux D-Bus app_name / Windows WinRT Toast group）的 Notifier 实现。
+type AppNameSetter interface {
+	SetAppName(name string)
+}
 
 // Notifier 定义跨平台通知发射器的抽象接口。
 type Notifier interface {
@@ -46,6 +54,26 @@ func GetTrayHandler() TrayNotificationHandler {
 	trayHandlerMu.RLock()
 	defer trayHandlerMu.RUnlock()
 	return trayHandler
+}
+
+var (
+	trayExternalIDMu sync.RWMutex
+	trayExternalID   string
+)
+
+// RegisterTrayExternalID 记录传递给 systray.Options.ID 的稳定托盘标识，
+// 供 Windows 气泡通知精确计算并匹配 NOTIFYICONDATA.uID（gogpu/systray v0.4+）。
+func RegisterTrayExternalID(id string) {
+	trayExternalIDMu.Lock()
+	trayExternalID = id
+	trayExternalIDMu.Unlock()
+}
+
+// GetTrayExternalID 返回已注册的外部托盘标识（未注册时为空串）。
+func GetTrayExternalID() string {
+	trayExternalIDMu.RLock()
+	defer trayExternalIDMu.RUnlock()
+	return trayExternalID
 }
 
 // ParseUrgency 解析 urgency 字符串，映射为规范化的紧急度级别：

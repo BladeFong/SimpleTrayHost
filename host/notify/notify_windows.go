@@ -4,6 +4,7 @@ package notify
 
 import (
 	"fmt"
+	"hash/fnv"
 	"os"
 	"strings"
 	"sync"
@@ -244,9 +245,10 @@ func findSystrayWindow() (uintptr, uint32) {
 }
 
 // probeNotifyIconUID 使用 Shell_NotifyIconGetRect 探测窗口实际注册的托盘图标 uID。
-// gogpu/systray 的 TrayID 与 Win32 uID 各自自增（当前版本分别为 1 与 2），不可硬编码。
+// gogpu/systray v0.4+ 通过 FNV-32a(externalID) | 0x80000000 计算确定性 uID；
+// 优先验证已注册的外部标识，再回退 1..maxNotifyIconUIDProbe 探测（兼容旧版自增 uID）。
 func probeNotifyIconUID(hwnd uintptr) uint32 {
-	for uid := uint32(1); uid <= maxNotifyIconUIDProbe; uid++ {
+	check := func(uid uint32) bool {
 		ident := notifyIconIdentifier{
 			cbSize: uint32(unsafe.Sizeof(notifyIconIdentifier{})),
 			hWnd:   hwnd,
@@ -258,7 +260,18 @@ func probeNotifyIconUID(hwnd uintptr) uint32 {
 			uintptr(unsafe.Pointer(&rect)),
 		)
 		// HRESULT: >= 0 表示成功（SUCCEEDED）。
-		if int32(r1) >= 0 {
+		return int32(r1) >= 0
+	}
+
+	if extID := GetTrayExternalID(); extID != "" {
+		h := fnv.New32a()
+		_, _ = h.Write([]byte(extID))
+		if uid := h.Sum32() | 0x80000000; check(uid) {
+			return uid
+		}
+	}
+	for uid := uint32(1); uid <= maxNotifyIconUIDProbe; uid++ {
+		if check(uid) {
 			return uid
 		}
 	}

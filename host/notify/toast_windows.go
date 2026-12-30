@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -43,9 +44,37 @@ var (
 // 仅当集成方通过 --aumid 显式传入已注册的 AppUserModelID 时启用；
 // 任一 WinRT 步骤失败都回退到经典 Shell_NotifyIconW 通知路径。
 type WindowsToastNotifier struct {
+	mu       sync.RWMutex
 	aumid    string
+	group    string
 	fallback Notifier
 	show     func(aumid, xml, tag, group string, expireAt *time.Time) error
+}
+
+// SetAppName 设置 WinRT Toast 的 group（经 63 个 UTF-16 码元安全归一化）；
+// 空串或全空白时回退 DefaultAppName。
+func (n *WindowsToastNotifier) SetAppName(name string) {
+	if n == nil {
+		return
+	}
+	trimmed := strings.TrimSpace(name)
+	var group string
+	if trimmed != "" {
+		group = normalizeToastTag(trimmed)
+	}
+	n.mu.Lock()
+	n.group = group
+	n.mu.Unlock()
+}
+
+func (n *WindowsToastNotifier) getGroup() string {
+	n.mu.RLock()
+	group := n.group
+	n.mu.RUnlock()
+	if group == "" {
+		return DefaultAppName
+	}
+	return group
 }
 
 // NewWindowsToastNotifier 创建 Toast 通知器；fallback 为空时使用经典 Windows 通知器。
@@ -77,7 +106,7 @@ func (n *WindowsToastNotifier) Show(msg ipc.NotifyMsg) error {
 	if tag == "" {
 		tag = fmt.Sprintf("simple-tray-host-%d-%d", time.Now().UnixNano(), atomic.AddUint64(&toastTagSeq, 1))
 	}
-	group := "simple-tray-host"
+	group := n.getGroup()
 	iconSrc := ""
 	if msg.Icon != "" {
 		iconSrc = toastImageSource(msg.Icon)

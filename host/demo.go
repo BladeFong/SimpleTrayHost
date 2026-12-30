@@ -176,7 +176,14 @@ func runDemo() {
 	}
 	logDebug("demo tray menu built successfully")
 
-	trayIcon := systray.New()
+	notify.RegisterTrayExternalID(cfg.Tooltip)
+	trayIcon, err := systray.New(&systray.Options{ID: cfg.Tooltip})
+	if err != nil {
+		logDebug(fmt.Sprintf("failed to initialize demo tray: %v", err))
+		dispatcher.Close()
+		_ = writer.Close()
+		os.Exit(1)
+	}
 	logDebug("systray.New() instance created")
 	trayIcon.OnClick(func() {
 		logDebug("tray icon left click -> TriggerLeftClick()")

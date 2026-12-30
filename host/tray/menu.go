@@ -25,6 +25,44 @@ type MenuEngine struct {
 	checkedStates   map[string]bool
 	actions         map[string]func() // 菜单项 id → 点击响应闭包（原生点击与左键响应共用）
 	leftClickAction func()            // 托盘图标左键单击响应闭包；nil 表示不响应
+	iconLoader      func(path string) ([]byte, error)
+}
+
+// SetIconLoader 设置菜单项静态图标的读取函数（用于按配置文件目录解析路径并收集非致命错误）。
+// 未设置时默认直接调用 os.ReadFile。
+func (e *MenuEngine) SetIconLoader(loader func(path string) ([]byte, error)) {
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	e.iconLoader = loader
+	e.mu.Unlock()
+}
+
+func (e *MenuEngine) applyItemIcon(nativeItem *systray.MenuItem, iconPath string) {
+	if nativeItem == nil || iconPath == "" {
+		return
+	}
+	loader := e.iconLoader
+	var (
+		data []byte
+		err  error
+	)
+	if loader != nil {
+		data, err = loader(iconPath)
+	} else {
+		data, err = os.ReadFile(iconPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "warning: failed to read menu item icon %q: %v\n", iconPath, err)
+		} else if len(data) == 0 {
+			fmt.Fprintf(os.Stderr, "warning: menu item icon file %q is empty\n", iconPath)
+			return
+		}
+	}
+	if err != nil || len(data) == 0 {
+		return
+	}
+	nativeItem.SetIcon(data)
 }
 
 // NewMenuEngine 创建并初始化一个新的 MenuEngine 实例。
@@ -122,6 +160,7 @@ func (e *MenuEngine) buildMenuTree(menu *systray.Menu, items []config.MenuItem, 
 				}
 			}
 			nativeItem = menu.Add(*item.Text, activate)
+			e.applyItemIcon(nativeItem, item.Icon)
 			if item.Disabled {
 				nativeItem.SetDisabled(true)
 			}
@@ -136,6 +175,7 @@ func (e *MenuEngine) buildMenuTree(menu *systray.Menu, items []config.MenuItem, 
 				return nil, err
 			}
 			nativeItem := menu.AddSubmenu(*item.Text, sub)
+			e.applyItemIcon(nativeItem, item.Icon)
 			if item.Disabled {
 				nativeItem.SetDisabled(true)
 			}
@@ -163,6 +203,7 @@ func (e *MenuEngine) buildMenuTree(menu *systray.Menu, items []config.MenuItem, 
 				}
 			}
 			nativeItem = menu.AddCheckbox(*item.Text, *item.Checked, activate)
+			e.applyItemIcon(nativeItem, item.Icon)
 
 			if item.Disabled {
 				nativeItem.SetDisabled(true)
@@ -193,6 +234,7 @@ func (e *MenuEngine) buildMenuTree(menu *systray.Menu, items []config.MenuItem, 
 				}
 			}
 			nativeItem = menu.Add(*item.Text, activate)
+			e.applyItemIcon(nativeItem, item.Icon)
 			if item.Disabled {
 				nativeItem.SetDisabled(true)
 			}
@@ -204,6 +246,7 @@ func (e *MenuEngine) buildMenuTree(menu *systray.Menu, items []config.MenuItem, 
 
 		// 6. 无 ID 的展示项
 		nativeItem := menu.Add(*item.Text, nil)
+		e.applyItemIcon(nativeItem, item.Icon)
 		if item.Disabled {
 			nativeItem.SetDisabled(true)
 		}

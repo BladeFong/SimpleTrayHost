@@ -923,3 +923,40 @@ func TestCommonResources_ConfigAndIconValidation(t *testing.T) {
 		t.Errorf("expected decoded image bounds 32x32, got %v", img.Bounds())
 	}
 }
+
+func TestValidateConfig_MenuItemIcon(t *testing.T) {
+	t.Run("allowed on non-separator items including submenu", func(t *testing.T) {
+		cfg := &config.Config{
+			Icon:    "icon.png",
+			Tooltip: "App",
+			Menu: []config.MenuItem{
+				{
+					Text: config.StringPtr("Syncthing"),
+					Icon: "syncthing.png",
+					Submenu: []config.MenuItem{
+						{Text: config.StringPtr("Open"), URL: "http://127.0.0.1:8384", Icon: "web.png"},
+						{ID: "pause", Text: config.StringPtr("Pause"), Checked: config.BoolPtr(false), Icon: "pause.png"},
+						{ID: "restart", Text: config.StringPtr("Restart"), Icon: "restart.png"},
+						{Text: config.StringPtr("Status"), Disabled: true, Icon: "status.png"},
+					},
+				},
+			},
+		}
+		if err := config.ValidateConfig(cfg); err != nil {
+			t.Fatalf("expected valid config with menu item icons, got %v", err)
+		}
+	})
+
+	t.Run("rejected on separator", func(t *testing.T) {
+		cfg := &config.Config{
+			Icon:    "icon.png",
+			Tooltip: "App",
+			Menu: []config.MenuItem{
+				{Text: nil, Icon: "sep.png"},
+			},
+		}
+		if err := config.ValidateConfig(cfg); !errors.Is(err, config.ErrInvalidItem) {
+			t.Fatalf("expected ErrInvalidItem for separator with icon, got %v", err)
+		}
+	})
+}
